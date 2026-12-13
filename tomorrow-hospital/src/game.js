@@ -2941,7 +2941,16 @@ panel.onpointerup = panel.onpointercancel = panel.onlostpointercapture = () => {
 panel.onscroll = () => { resumeListAt = performance.now() + 220; };
 globalThis.addEventListener?.("pointerup", () => { panelHold = false; });
 globalThis.addEventListener?.("blur", () => { panelHold = false; });
-const planner = document.createElement("dialog");
+const planner = document.createElement("aside");
+planner.hidden=true;
+planner.close=()=>{
+  if(!planner.open)return;
+  planner.open=false;planner.hidden=true;
+  planner.onclose();
+};
+globalThis.addEventListener?.("keydown",e=>{
+  if(planner.open&&e.key==="Escape")planner.close();
+});
 document.body.append(planner);
 let draft,
   oldSpeed,
@@ -2968,7 +2977,7 @@ function quote(d) {
 // diagonal strokes trace a rectangle. Only a closed shell can take a door.
 planner.id="architect";
 let phaseBuild=0,wallInk=[],origin=0,planUndo=[],pick=0,extras=false,remodel=-1;
-let hoverPlan=null,peek=null,stamp=0,pointStart=null,planNote="",savedPlan=null;
+let hoverPlan=null,stamp=0,pointStart=null,planNote="",savedPlan=null;
 function bounds(ink){
   if(!ink.length)return null;
   const px=ink.flatMap(e=>[e[0],e[2]]),py=ink.flatMap(e=>[e[1],e[3]]);
@@ -2993,7 +3002,7 @@ function stroke(ink,[x,y],[u,v]){
 }
 function measure(ink=wallInk){
   const rect=bounds(ink);
-  if(!rect)return {error:"沿虚线斜拖围墙，也可横竖分段画墙"};
+  if(!rect)return {error:"在地面斜拖围墙，或依次点两个对角"};
   const {l,t,w,h}=rect;
   if(!w||!h||ink.length!==2*(w+h)||ink.some(([x,y,u,v])=>
     x===u?x!==l&&x!==l+w:y!==t&&y!==t+h))return {error:"墙还没围合，请补齐四边或斜拖重画"};
@@ -3017,7 +3026,8 @@ function resetPlot(hall){
 function beginDesign(){
   oldSpeed=speed;speed=0;last=0;update();release();closePanel();clearGesture();
   drag=null;planNote="";pointStart=null;
-  redraw();planner.showModal();planner.scrollTop=0;
+  priorView={tx,tz,scale,az};
+  planner.open=true;planner.hidden=false;redraw();planner.scrollTop=0;
 }
 function launchPlan(hall=false){
   if(planner.open||stalePage())return;
@@ -3047,7 +3057,9 @@ function rewind(){
   redraw();
 }
 planner.onclose=()=>{
-  if(peek)endPeek();
+  if(!priorView)return;
+  clearDraft();maskRoom(-1);hoverPlan=null;
+  ({tx,tz,scale,az}=priorView);priorView=null;view();
   if(remodel<0&&wallInk.length)savedPlan=planState();
   drag=null;speed=conflict?0:oldSpeed;last=0;update();
 };
@@ -3142,24 +3154,33 @@ function placeDoor(x){
   checkpoint();draft.door=x;planNote="";redraw();
 }
 function coord(e,snap=false){
-  const b=$("blueprint").getBoundingClientRect(),[w,h]=plotSize();
-  const x=(e.clientX-b.left)*w/b.width,y=(e.clientY-b.top)*h/b.height;
+  const {w,h,left,back}=plotFrame();
+  // Invert the orthographic projection at the build floor (height 0.38).
+  const a=(innerWidth/2-e.clientX)*W/innerWidth;
+  const b=((e.clientY-innerHeight/2)*H/innerHeight-.22*.762)/.648;
+  const x=left-tx-a*Math.cos(az)-b*Math.sin(az);
+  const y=tz-back-a*Math.sin(az)+b*Math.cos(az);
   return snap?[Math.max(0,Math.min(w,Math.round(x))),Math.max(0,Math.min(h,Math.round(y)))]:[x,y];
 }
 function dropGesture(){
   drag=null;hoverPlan=null;
-  if(planner.open&&!peek&&phaseBuild!==2)redraw();
+  if(planner.open&&phaseBuild!==2)redraw();
 }
 planner.onpointerdown=e=>{
   if(drag){dropGesture();return}
-  if(peek||phaseBuild===2||e.isPrimary===false||e.button>0)return;
+  if(phaseBuild===2||e.isPrimary===false||e.button>0)return;
   const option=e.target.closest("[data-kit]");
-  if(!option&&!e.target.closest("#blueprint"))return;
-  const at=coord(e,!phaseBuild),[x,y]=at;
-  const found=phaseBuild===3&&!option&&fixtures(draft).find(a=>inside(a,x,y));
+  if(!option&&e.target!==c)return;
+  const [x,y]=coord(e),[w,h]=plotSize();
+  const at=coord(e,!phaseBuild);
+  const pieces=phaseBuild===3&&!option?fixtures(draft):[];
+  let found=pieces.find(a=>inside(a,x,y));
+  // The upper part of a model against the rear wall projects above the floor.
+  if(!found&&y<0)found=pieces.find(a=>a.y===0&&y>=-1.8&&inside(a,x-y*Math.tan(az),0));
+  if(!option&&!found&&(x<-.55||x>w+.55||y<-.55||y>h+.55))return;
   drag={id:e.pointerId,at,from:[e.clientX,e.clientY],tray:!!option,found,
     item:option?+option.dataset.kit:found?found.id:pick,offset:found?[x-found.x,y-found.y]:null};
-  planner.setPointerCapture(e.pointerId);
+  (option?planner:c).setPointerCapture?.(e.pointerId);
   e.preventDefault();
 };
 function checkDrag(e){
@@ -3177,6 +3198,10 @@ function checkDrag(e){
     const [x,y]=pt;
     hoverPlan=x>=0&&x<draft.w&&y>=0&&y<draft.h?positionAt(pt,drag.item,drag.offset):null;
   }
+  if(phaseBuild===3&&drag.found&&drag.offset[1]<0){
+    const floor=[pt[0]-drag.offset[0]+.5,pt[1]-drag.offset[1]+.5];
+    hoverPlan=positionAt(floor,drag.item,[.5,.5]);
+  }
   return true;
 }
 planner.onpointermove=e=>{
@@ -3191,7 +3216,7 @@ planner.onpointerup=e=>{
     checkpoint();wallInk=proposal;pointStart=null;planNote="";redraw();
   }else if(phaseBuild===1){
     if(y>=draft.h-1.4&&y<=draft.h+.3)placeDoor(Math.floor(x));
-    else {planNote="请点靠走廊的虚线门位";redraw()}
+    else {planNote="请点靠走廊的绿色加号";redraw()}
   }else if(phaseBuild===3){
     if(!a.moved&&(a.tray||a.found))selectDevice(a.item);
     else if(a.moved&&!proposal&&(x<0||y<0||x>=draft.w||y>=draft.h))redraw();
@@ -3200,85 +3225,110 @@ planner.onpointerup=e=>{
 };
 planner.onpointercancel=planner.onlostpointercapture=e=>{if(e.pointerId===drag?.id)dropGesture()};
 globalThis.addEventListener?.("blur",()=>{if(drag)dropGesture()});
-globalThis.addEventListener?.("resize",()=>{if(drag)dropGesture()});
-function wallLine([x,y,u,v],col="#146474",width=5){
-  return '<path d="M'+x*48+' '+y*48+'L'+u*48+' '+v*48+'" stroke="'+col+'" stroke-width="'+width+'" stroke-linecap="round"/>';
+globalThis.addEventListener?.("resize",()=>{if(drag)dropGesture();if(planner.open)fitPlot()});
+// Draft geometry lives in the same world coordinates as the completed clinic.
+// Only the renderer sees these meshes. The simulation changes on confirmation.
+let priorView=null, draftMeshes=[], obscured=[], lastPreview="";
+function plotFrame(){
+  const [w,h]=plotSize();
+  return {w,h,left:landX(phaseBuild?draft:{hall:draft.hall,left:origin}),back:-1.2-h};
 }
-function planSVG(){
-  const [w,h]=plotSize(),W=w*48,H=h*48;
-  let s='<svg viewBox="0 0 '+W+' '+H+'" width="100%" height="100%"><defs><pattern id="squares" width="48" height="48" patternUnits="userSpaceOnUse"><path fill="none" stroke="#abcbd3" stroke-width="1.6" d="M48 0H0V48"/></pattern></defs>';
-  s+='<rect width="100%" height="100%" fill="#eaf5f8"/><rect width="100%" height="100%" fill="url(#squares)"/>';
-  const text=(x,y,label,size=15,col="#164959")=>'<text x="'+x+'" y="'+y+'" fill="'+col+'" font-weight="700" font-size="'+size+'" text-anchor="middle">'+label+'</text>';
-  const cell=(x,y,fill,stroke="none")=>'<rect x="'+(x*48+3)+'" y="'+(y*48+3)+'" width="42" height="42" rx="7" fill="'+fill+'" stroke="'+stroke+'" stroke-width="2"/>';
-  if(!phaseBuild){
-    if(!draft.hall)for(const d of Object.values(g.wing)){
-      const l=Math.max(0,d.left-origin),r=Math.min(8,d.left+d.w-origin);
-      if(r<=l)continue;
-      s+='<rect x="'+l*48+'" y="'+(6-d.h)*48+'" width="'+(r-l)*48+'" height="'+d.h*48+'" fill="#c4d4dc"/>';
-      s+=text((l+r)*24,H-21,r-l<2?"占":names[d.type],14,"#577587");
-    }
-    const ink=hoverPlan||wallInk;
-    if(!ink.length&&(draft.hall||firstPlot()>=0)){
-      let l=0;
-      if(!draft.hall)while(l<4&&!available({left:origin+l,w:4}))l++;
-      const side=draft.hall?4:l<=3&&available({left:origin+l,w:5})?5:4;
-      s+='<rect x="'+(l*48+3)+'" y="'+(H-237)+'" width="'+(side*48-6)+'" height="234" stroke="#40aa9b" stroke-width="3" stroke-dasharray="8 6" rx="6" fill="#0fb79b0a"/>';
-      const start=[l*48+11,H-229],end=[(l+side)*48-11,H-11];
-      s+='<path stroke="#53baac" stroke-dasharray="5 6" stroke-width="2" d="M'+start.join(" ")+' L'+end.join(" ")+'"/>';
-      for(const [x,y] of [start,end])s+='<circle cx="'+x+'" cy="'+y+'" r="10" fill="#009782" stroke="white" stroke-width="3"/>';
-      s+=text((2*l+side)*24,H-127,"斜拖围墙",18,"#00746d");
-    }
-    const size=measure(ink);
-    if(!size.error){
-      const {l,t,w:a,h:b}=bounds(ink);
-      s+='<rect x="'+l*48+'" y="'+t*48+'" width="'+a*48+'" height="'+b*48+'" fill="#46c8a53b"/>';
-      s+=text((l+a/2)*48,(t+b/2)*48,a+" × "+b+" m",23);
-      s+=text((l+a/2)*48,(t+b/2)*48+27,a*b+" ㎡",16);
-    }
-    for(const edge of ink)s+=wallLine(edge,size.error?"#36729e":"#008472",7);
-    if(pointStart)s+='<circle cx="'+pointStart[0]*48+'" cy="'+pointStart[1]*48+'" r="9" fill="#ef9d29"/>';
-  }else{
-    const d=hoverPlan||draft;
-    s+=wallLine([0,h,0,0])+wallLine([0,0,w,0])+wallLine([w,0,w,h]);
-    if(d.door<0)s+=wallLine([0,h,w,h]);
-    else s+=wallLine([0,h,d.door,h])+wallLine([d.door+1,h,w,h]);
-    if(phaseBuild===1)for(let j=1;j<w-1;j++)
-      s+=cell(j,h-1,j===d.door?"#098473":"#d1eee8","#089e8a")+text(j*48+24,H-18,j===d.door?"门":"＋",21,j===d.door?"white":"#008570");
-    if(d.door>=0)s+='<path fill="none" stroke="#009681" stroke-width="4" d="M'+d.door*48+' '+H+'v-36m0 0a36 36 0 0 1 36 36"/>';
-    if(phaseBuild===3){
-      if(!drag){
-        const valid=new Set(),f=footprint(pick);
-        for(let y=0;y<=h-f.h;y++)for(let x=0;x<=w-f.w;x++){
-          const test=proposed(x,y,pick);
-          if(!test||test.parts[0]&&!accessPath(test))continue;
-          for(let i=x;i<x+f.w;i++)for(let j=y;j<y+f.h;j++)valid.add(i+j*w);
-        }
-        for(const id of valid)s+=cell(id%w,Math.floor(id/w),"#c8eee4");
-      }
-      const route=accessPath(d);
-      if(route)s+='<polyline points="'+route.map(([x,y])=>(x+.5)*48+","+(y+.5)*48).join(" ")+'" fill="none" stroke="#007b76" stroke-width="4" stroke-dasharray="5 4"/>';
-      if(route){const [x,y]=route.at(-1);s+=text(48*x+24,48*y+28,"站",13,"#007b76")}
-      for(const a of fixtures(d)){
-        const active=a.id===(drag?.item??pick);
-        const color=a.id>=3?"#7e699d":["#177796","#188578","#a4692a"][a.id];
-        s+='<g transform="translate('+(48*a.x+3)+' '+(48*a.y+3)+')"><rect width="'+(a.w*48-6)+'" height="'+(a.h*48-6)+'" rx="8" fill="'+color+'" stroke="'+(active?"#ffb839":color)+'" stroke-width="'+(active?4:1)+'"/>';
-        const x=a.w*24-3,y=a.h*24-3;
-        if(a.h>1){
-          s+='<rect x="'+(x-17)+'" y="'+(y-28)+'" width="34" height="22" rx="4" fill="#ffffff35" stroke="white" stroke-width="2"/>';
-          s+='<path fill="none" stroke="white" stroke-width="2" d="M'+(x-12)+' '+(y-16)+'h7l4-7 4 12 3-5h6"/>';
-        }
-        s+=text(x,y+(a.h>1?18:4),a.name,a.w===1?10:14,"#fff")+'</g>';
-      }
+function fitPlot(){
+  const {w,h,left,back}=plotFrame();
+  const dock=planner.getBoundingClientRect?.();
+  const side=dock && dock.left>5;
+  const width=side?dock.left:innerWidth,height=side?innerHeight:dock?.top||innerHeight*.6;
+  az=.16;
+  const C=Math.cos(az),S=Math.sin(az);
+  const unit=Math.min(width/(w*C+h*S+1.4),height/((h*C+w*S)*.648+3.6));
+  scale=innerWidth/unit/Math.max(25,20*innerWidth/innerHeight);
+  const right=(innerWidth-width)/2/unit, forward=((innerHeight-height)/2/unit-.76)/.648;
+  tx=left-w/2-right*C+forward*S;
+  tz=back+h/2+right*S+forward*C;
+  view();
+}
+function clearDraft(){
+  unmount(9);
+  for(const m of draftMeshes)m.dispose();
+  draftMeshes=[];lastPreview="";
+}
+function maskRoom(i){
+  for(const m of obscured)if(!m.isDisposed()){
+    m.setEnabled?.(true);m.draftHidden=false;
+  }
+  obscured=i<0?[]:[...(meshes[i]||[]),...Object.values(motors[i]||{}),staff[i]].filter(Boolean);
+  for(const m of obscured){m.setEnabled?.(false);m.draftHidden=true}
+  revision++;
+}
+function shell(x,z,w,h,col,door){
+  clinicWindow(x,z,w,col);
+  for(const s of [-1,1]){
+    const edge=x+s*w/2;
+    wall(edge,z+h/2,.12,h,col,1.12);
+    if(door!=null){
+      const inner=door+s*.68;
+      wall((edge+inner)/2,z+h,Math.abs(edge-inner),.14,col,.8);
+      box(inner,1,z+h,.12,1.35,.2,col);
     }
   }
-  return s+'</svg>';
+  if(door==null)wall(x,z+h,w,.14,col,.38);
+  else box(door,.39,z+h+.02,1.36,.04,.42,col);
 }
 function paintPlan(){
-  const el=$("blueprint");
-  if(!el)return;
-  el.innerHTML=planSVG();
+  const {w,h,left,back}=plotFrame();
+  const ink=phaseBuild?[]:hoverPlan||wallInk;
+  const d=phaseBuild===3&&hoverPlan||draft;
+  const rect=bounds(ink), closed=!phaseBuild&&!measure(ink).error;
+  const key=JSON.stringify([left,phaseBuild,ink,d,pointStart,pick,drag?.item,!!drag?.moved]);
+  if(key===lastPreview)return;
+  clearDraft();lastPreview=key;
+  const valid=new Set(), active=drag?.item??pick;
+  if(phaseBuild===3&&!drag){
+    const f=footprint(pick);
+    for(let y=0;y<=h-f.h;y++)for(let x=0;x<=w-f.w;x++){
+      const test=proposed(x,y,pick);
+      if(!test||test.parts[0]&&!accessPath(test))continue;
+      for(let i=x;i<x+f.w;i++)for(let j=y;j<y+f.h;j++)valid.add(i+j*w);
+    }
+  }
+  const pieces=phaseBuild===3?fixtures(d):[];
+  for(let x=0;x<w;x++)for(let y=0;y<h;y++){
+    if(!phaseBuild&&!draft.hall&&!available({left:origin+x,w:1}))continue;
+    const item=pieces.find(a=>inside(a,x+.5,y+.5));
+    const filled=closed&&x>=rect.l&&x<rect.l+rect.w&&y>=rect.t&&y<rect.t+rect.h;
+    const color=item?(item.id===active?"ffc664":"a2cddc"):
+      valid.has(x+y*w)||filled?"8be0c7":phaseBuild?"d9edf1":"b1d9dc";
+    box(left-x-.5,.363,back+y+.5,.956,.04,.956,color);
+  }
+  const col=colors[d.type]||"008f84";
+  if(!phaseBuild){
+    if(closed)shell(left-rect.l-rect.w/2,back+rect.t,rect.w,rect.h,col,null);
+    else for(const [x,y,u,v] of ink)
+      wall(left-(x+u)/2,back+(y+v)/2,x===u?.12:1,y===v?.12:1,"ee9751",.74);
+    for(let x=0;x<=w;x++)for(let y=0;y<=h;y++){
+      if(!d.hall&&![x-1,x].some(k=>k>=0&&k<w&&available({left:origin+k,w:1})))continue;
+      const selected=pointStart&&x===pointStart[0]&&y===pointStart[1];
+      const size=selected ? .38 : .115;
+      box(left-x,.406,back+y,size,.046,size,selected?"ff9f24":"147a80");
+    }
+  }else{
+    shell(left-w/2,back,w,h,col,d.door<0?null:cellX(d,d.door));
+    if(phaseBuild===1)for(let x=1;x<w-1;x++){
+      const mid=cellX(d,x),z=back+h-.57;
+      box(mid,.414,z,.88,.048,.85,x===d.door?"ffac35":"008879");
+      box(mid,.45,z,.43,.022,.09,white);
+      box(mid,.45,z,.09,.023,.47,white);
+    }
+    if(phaseBuild===3){
+      for(const [x,y] of accessPath(d)||[])tube(cellX(d,x),.403,back+y+.5,.19,.03,.19,"00836d");
+      manualStation(9,d);furnish(9,d);
+    }
+  }
+  draftMeshes=merge();
   const info=$("architectHint");
-  if(info&&drag?.moved)info.textContent=phaseBuild===0?measure(hoverPlan).error||"松手完成围墙":hoverPlan?"松手放置":"此处不能放置";
+  if(info&&drag?.moved)info.textContent=!phaseBuild?
+    (rect?rect.w+" × "+rect.h+" 格 · ":"")+(measure(ink).error||"松手完成围墙"):
+    phaseBuild===1?"点走廊旁的绿色加号设置入口":hoverPlan?"松手放置":"此处不能放置";
 }
 function redraw(){
   const d=draft,[w,h]=plotSize(),stage=phaseBuild;
@@ -3288,7 +3338,7 @@ function redraw(){
   const label=["画墙","留门","定科室","摆设备"];
   const action=(name,cmd,cls="",off=false)=>'<button class="'+cls+'" '+(off?'disabled ':'')+'onclick="'+cmd+'">'+name+'</button>';
   const namesOfKit=stage===3?kit(d.type):[];
-  const sub=stage===0&&!d.hall&&firstPlot()<0?"西翼已无连续 4 格空地":stage===0?measure().error||"已围合 · 确认后自动贴齐走廊":stage===1?"点选下方门位，入口朝向公共走廊":
+  const sub=stage===0&&!d.hall&&firstPlot()<0?"西翼已无连续 4 格空地":stage===0?measure().error||"已围合 · 设置入口时自动贴齐走廊":stage===1?"点走廊旁的绿色加号设置入口":
     stage===2?"选择科室，再逐件配置必需设备":done<3?"点绿格或拖入设备 · 还需 "+(3-done)+" 件":!valid?"通道被挡住了，请给主设备正前方留出通路":
     insufficient?"资金不足，请减少可选家具":"通道可达 · 拖动可调整，点设备可移除";
   let s='<header class="draftTop"><b>'+(remodel>=0?"调整布局":stage===3?names[d.type]:"空间设计")+'</b><span>¥'+g.money.toLocaleString()+'</span>'+
@@ -3298,17 +3348,16 @@ function redraw(){
   if(!stage){
     s+='<div class="toolrow">'+action("西翼","resetPlot(false);redraw()",!d.hall?"chosen":"")+
       action("大厅旁","resetPlot(true);redraw()",d.hall?"chosen":"",g.rooms[3]>=0)+
-      (savedPlan?action("继续图纸","restoreDrawing(savedPlan);planUndo=[];redraw()","bare"):"")+'</div>';
+      (savedPlan?action("继续建造","restoreDrawing(savedPlan);planUndo=[];redraw()","bare"):"")+'</div>';
     if(!d.hall)s+='<div class="plotstrip">'+action("‹","movePlot(-1)","",origin===0)+
       '<div title="西翼位置">'+Array.from({length:20},(_,k)=>'<i class="'+(!available({left:k,w:1})?"built ": "")+(k>=origin&&k<origin+8?"area":"")+'"></i>').join("")+'</div>'+
       action("›","movePlot(1)","",origin===12)+'</div>';
   }
   s+='<div id="architectHint" role="status">'+(planNote||sub)+'</div>';
   if(stage!==2){
-    s+='<div class="drawing" style="--ratio:'+w/h+'"><div id="blueprint" style="aspect-ratio:'+w+'/'+h+'">'+planSVG()+'</div></div><div class="hallway">◂　公 共 走 廊　▸</div>';
     s+='<div class="toolrow minor">'+action("撤销","rewind()","",!planUndo.length&&!pointStart);
-    if(!stage)s+=action("清空","checkpoint();wallInk=[];pointStart=null;planNote=\'\';redraw()","",!wallInk.length)+'<small>'+(d.hall?'4 × 4 至 4 × 5':'4 × 4 至 8 × 6')+' 格</small>';
-    if(stage)s+='<small>'+w+' × '+h+' m</small>'+action("3D 预览","showPeek()","bare");
+    if(!stage)s+=action("清空","checkpoint();wallInk=[];pointStart=null;planNote=\'\';redraw()","",!wallInk.length)+'<small>'+(!measure().error?measure().w+' × '+measure().h:d.hall?'4 × 4 至 4 × 5':'4 × 4 至 8 × 6')+' 格</small>';
+    if(stage)s+='<small>'+w+' × '+h+' m</small>';
     s+='</div>';
   }else{
     s+='<div class="departments">'+(d.hall?[0,1,2,3]:[8,9,10,11,4,5,6,7,0,1,2,3]).map(k=>
@@ -3328,55 +3377,18 @@ function redraw(){
   if(stage===2)s+='<small>'+w*h+' ㎡ · 含墙体及设备</small>'+(planUndo.at(-1)?.phaseBuild===3?action("恢复布局","rewind()"):"");
   if(stage===3)s+=action((remodel>=0?"保存布局":done<3?"当前造价":"确认开诊")+"　"+(price<0?"返还 ":"")+"¥"+Math.abs(price).toLocaleString(),"construct()","go",!valid||insufficient||conflict);
   planner.innerHTML=s+'</div>';
+  if(planner.open){
+    maskRoom(remodel>=0?remodel:d.hall?3:-1);
+    fitPlot();paintPlan();
+  }
   stamp=performance.now();
 }
 function movePlot(delta){
   if(wallInk.length)checkpoint();
   origin=Math.max(0,Math.min(12,origin+delta));pointStart=null;planNote="";redraw();
 }
-// Preview parts are never inserted in the simulation or its save. Render
-// them on an isolated patch beyond the live campus and dispose on return.
-function showPeek(){
-  if(peek||!phaseBuild||phaseBuild===2)return;
-  const d=draft,w=d.w,h=d.h,x=-47,z=-1.2-h;
-  const col=colors[d.type]||mint;
-  peek={tx,tz,scale,az};
-  box(x,.32,z+h/2,w,.1,h,"c9e9ed");
-  clinicWindow(x,z,w,col);
-  for(const a of [-1,1])wall(x+w*a/2,z+h/2,.12,h,col,1.12);
-  if(d.door<0)wall(x,-1.2,w,.14,col,.8);
-  else {
-    const door=x+w/2-d.door-.5;
-    for(const s of [-1,1]){
-      const edge=x+w*s/2,inner=door+s*.68;
-      wall((edge+inner)/2,-1.2,Math.abs(edge-inner),.14,col,.8);
-      box(inner,1,-1.2,.12,1.35,.2,col);
-    }
-    box(door,.39,-1.18,1.36,.04,.42,col);
-  }
-  if(phaseBuild===3){
-    const isolated={...d,hall:false,left:-10-x-w/2};
-    manualStation(9,isolated);
-    furnish(9,isolated);
-  }
-  peek.meshes=merge();
-  tx=x;tz=z+h/2;az=.32;
-  scale=Math.max((w+2.8)/Math.max(25,20*innerWidth/innerHeight),(h+3.4)/Math.max(25*innerHeight/innerWidth,20));
-  view();
-  $("tags").style.visibility="hidden";
-  planner.className="viewPlan";
-  planner.innerHTML='<div><b>'+(phaseBuild===3?names[d.type]:"墙体预览")+' · '+w*h+' ㎡</b><button onclick="az+=Math.PI/2;view()">旋转</button><button class="go" onclick="endPeek()">返回图纸</button></div>';
-}
-function endPeek(){
-  if(!peek)return;
-  unmount(9);
-  for(const m of peek.meshes)m.dispose();
-  ({tx,tz,scale,az}=peek);peek=null;
-  $("tags").style.visibility="";
-  planner.className="";view();redraw();
-}
 function construct(){
-  if(!planner.open||peek||phaseBuild!==3||drag||!validLayout(draft,draft.hall)||
+  if(!planner.open||phaseBuild!==3||drag||!validLayout(draft,draft.hall)||
      performance.now()-stamp<320)return;
   if(stalePage()){planNote="其他页面已保存，请先关闭并另存进度";return redraw()}
   const d=structuredClone(draft);
@@ -3396,6 +3408,7 @@ function construct(){
     planNote="保存失败，未扣款。请检查存储空间或存档冲突";
     return redraw();
   }
+  maskRoom(-1);clearDraft();
   if(i===3)room(i);
   else{
     meshes[i]?.forEach(m=>m.dispose());staff[i]?.dispose();
@@ -3405,7 +3418,7 @@ function construct(){
   planner.close();
   focusWing(centers[i]);tz=-1.2-d.h/2;
   scale=Math.max(.32,(d.w+2.6)/Math.max(25,20*innerWidth/innerHeight));view();
-  toast(names[d.type]+(remodel<0?"已开放 · 按图纸接诊":"布局已更新"));
+  toast(names[d.type]+(remodel<0?"已开放":"布局已更新"));
 }
 
 function focusWing(x = -19.8) {
@@ -3792,6 +3805,7 @@ function panTo(anchor, point) {
   view();
 }
 c.onpointerdown = (e) => {
+  if(planner.open)return planner.onpointerdown(e);
   if (e.button != null && e.button !== 0) return;
   c.setPointerCapture(e.pointerId);
   pts.set(e.pointerId, e);
@@ -3800,6 +3814,7 @@ c.onpointerdown = (e) => {
   pinch = pts.size === 2 ? pair() : null;
 };
 c.onpointermove = (e) => {
+  if(planner.open)return planner.onpointermove(e);
   const old = pts.get(e.pointerId);
   if (!old) return;
   pts.set(e.pointerId, e);
@@ -3822,9 +3837,11 @@ c.onpointermove = (e) => {
   start = null;
 };
 c.onpointercancel = c.onlostpointercapture = (e) => {
+  if(planner.open)return planner.onpointercancel(e);
   if (pts.has(e.pointerId)) clearGesture();
 };
 c.onpointerup = (e) => {
+  if(planner.open)return planner.onpointerup(e);
   if (!pts.delete(e.pointerId)) return;
   const tap = !multi && start && Math.hypot(e.x - start.x, e.y - start.y) < 7;
   start = null;
@@ -3849,6 +3866,7 @@ c.onpointerup = (e) => {
 };
 c.onwheel = (e) => {
   e.preventDefault();
+  if(planner.open)return;
   zoom(e.deltaY > 0 ? 1.1 : 0.91);
 };
 const ctx = soft ? c.getContext("2d",{alpha:false}) : null;
@@ -4004,7 +4022,7 @@ function paint() {
   }
   for (let o of items) {
     let { m, k, parent, w, h, d, col } = o;
-    if ((parent && culled.has(parent)) || (!parent && stable && !m.dynamic) || m.isDisposed()) continue;
+    if (m.draftHidden || (parent && culled.has(parent)) || (!parent && stable && !m.dynamic) || m.isDisposed()) continue;
     let { x, y, z } = m.position,
       rot = 0;
     if (parent) {
@@ -4062,7 +4080,7 @@ function paint() {
     else list.push(entry);
   }
   for (const actor of cast) {
-    if (culled.has(actor)) continue;
+    if (actor.draftHidden || culled.has(actor)) continue;
     const x = actor.position.x - tx,
       z = actor.position.z - tz,
       l = x * S + z * C,

@@ -640,8 +640,9 @@
     .criterion {display:flex;justify-content:space-between;gap:6px;font-size:14px;margin-top:8px}
     .criterion b {white-space:nowrap}
     .challenge progress {height:10px;display:block;margin-top:4px}
-    #architect {width:min(98vw,500px);padding:0;max-height:96dvh;overscroll-behavior:contain;background:#f7fbfc;color:#15394e}
-    #architect::backdrop {background:#0b284780;backdrop-filter:blur(5px)}
+    body:has(#architect:not([hidden])) > :not(#architect,canvas,script) {display:none!important}
+    body:has(#architect:not([hidden])) #c {cursor:crosshair}
+    #architect {position:fixed;bottom:0;left:0;right:0;z-index:10;background:#f7fbfc;color:#15394e;box-shadow:0 -4px 20px #123d5224;max-height:49dvh;overflow:auto;overscroll-behavior:contain}
     #architect .draftTop {position:static;pointer-events:auto;background:#123d52;color:white;display:flex;align-items:center;gap:8px;padding:7px 14px 7px 18px}
     .draftTop b {font-size:18px}
     .draftTop span {color:#8ff0d6;font-size:14px;font-weight:700;margin-left:auto}
@@ -652,7 +653,7 @@
     .steps12 .current,.steps12 .past {color:#007b72;border-color:#109a86}
     .steps12 .current {background:#d7f6ed;border-radius:8px 8px 0 0}
     #architect .draftBody {padding:5px 15px 8px}
-    .toolrow,.plotstrip,.draftBottom,.viewPlan>div {display:flex;align-items:center;gap:6px}
+    .toolrow,.plotstrip,.draftBottom {display:flex;align-items:center;gap:6px}
     #architect .toolrow {margin:6px 0}
     #architect .toolrow.minor {margin:4px 0}
     #architect .toolrow button {flex:1}
@@ -668,14 +669,9 @@
     .plotstrip i.area {background:#58c9b3}
     .plotstrip i.built {background:#658094}
     #architectHint {font-size:13px;line-height:19px;text-align:center;font-weight:650;color:#296176;padding:7px 0;min-height:33px}
-    .drawing {width:min(100%,calc(min(40dvh,322px) * var(--ratio)));margin:auto;padding:10px 10px 7px;background:#d9eaef;border-radius:14px 14px 0 0}
-    #blueprint {position:relative;touch-action:none;cursor:crosshair;outline:1px solid #92b9c4}
-    #blueprint svg {width:100%;height:100%;overflow:visible;pointer-events:none;display:block}
-    .hallway {font-size:11px;letter-spacing:2px;text-align:center;background:#d5e5eb;color:#426273;padding:6px;border-radius:6px}
     #architect .draftBottom {position:sticky;bottom:0;box-shadow:0 -3px 16px #15435d0d;background:white;padding:10px 14px max(10px,env(safe-area-inset-bottom));z-index:2}
     #architect .draftBottom button {min-height:46px}
     #architect .devices small,#architect .departments small {letter-spacing:0}
-    #architect:has(.devices button:nth-child(4)) .drawing {width:min(100%,calc(min(31dvh,268px) * var(--ratio)))}
     #architect .devices:has(button:nth-child(4)) button {font-size:12px;gap:1px;min-height:46px;padding-block:4px}
     #architect .devices:has(button:nth-child(4)) small {font-size:10px}
     .devices,.departments {display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
@@ -685,12 +681,26 @@
     #architect .devices .held {background:#e0faf1;color:#007268;border:2px solid #008772;padding:7px 1px}
     #architect .departments button b {border-left:4px solid;padding-left:6px;font-size:15px}
     #architect .devices small,#architect .departments small {font-size:11px;color:#496979;white-space:normal}
-    #architect.viewPlan {background:transparent;box-shadow:none;overflow:visible;position:fixed;inset:auto 0 2dvh;margin:auto}
-    #architect.viewPlan::backdrop {background:transparent;backdrop-filter:none}
-    .viewPlan>div {padding:10px 12px;border-radius:18px;background:white;box-shadow:0 4px 18px #11384938}
-    .viewPlan>div b {flex:2}
-    body:has(.viewPlan[open])> :not(canvas,dialog,script) {display:none!important}
-    @media(max-height:660px){#architect .draftTop{padding-block:3px}.steps12{padding-top:3px}.drawing{width:min(100%,calc(34dvh * var(--ratio)))}}
+    #architect .draftTop {padding:3px 12px}
+    #architect .steps12 {padding:3px 10px 0}
+    #architect .draftBody {padding:1px 12px 3px}
+    #architectHint {padding:4px 0;min-height:26px}
+    #architect .draftBottom {padding:6px 12px max(6px,env(safe-area-inset-bottom))}
+    #architect .departments {max-height:21dvh;overflow:auto;padding-bottom:5px}
+    @media(min-aspect-ratio: 6/5) {
+      #architect {left:auto;top:0;width:min(36vw,350px);max-height:none;box-shadow:-4px 0 18px #123d5220}
+      #architect:not([hidden]) {display:flex;flex-direction:column}
+      #architect .draftBody {overflow:auto;flex:1}
+      #architect .departments {max-height:none;overflow:visible}
+      #architect .draftTop {padding-top:max(6px,env(safe-area-inset-top))}
+    }
+    @media(max-height:720px){
+      #architect .draftTop {padding-block:0}
+      #architect .steps12 b {padding:2px 0}
+      #architect .toolrow {margin:2px 0}
+      #architect .draftBody {padding-inline:8px}
+      #architect button {min-height:36px;font-size:13px;padding-inline:6px}
+    }
   </style>
   <canvas id="c"></canvas>
   <div id="tags"></div>
@@ -714,5 +724,5 @@
   <section id="panel"></section>
   <div id="msg">正在布置松林院区…</div>
   <script src="babylon.js"></script>
-  <script src="game.js?v=12-blueprint"></script>
+  <script src="game.js?v=13-onsite"></script>
 </html>

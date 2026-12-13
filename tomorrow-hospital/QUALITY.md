@@ -2,6 +2,10 @@
 
 Keep the existing private site and preserve saves in the tomorrow-1 namespace. Maintain an original contemporary hospital art direction, Chinese UI and one-thumb Android and iOS controls.
 
+## V13 · In-scene construction
+
+The construction tools share the hospital canvas. The portrait test projects world-space grid points through the Babylon camera, sends the resulting screen coordinates to the canvas pointer handlers, then checks wall preview, door placement, CT placement and cancellation without purchase. The two rendering paths use the same plot coordinates. Browser preview also covered a 5 × 5 CT clinic, a central entrance and all three devices up to the enabled purchase action. Physical phone input remains unverified. Pre-V12 rooms without explicit equipment coordinates retain their legacy furniture editor.
+
 ## GitHub checkout
 
 From `tomorrow-hospital/`, run `npm ci --ignore-scripts` and `npm test`. Edit files under `src/`. All `dist/` paths in these checks refer to local build output. Historical short commit IDs below refer to the original development history before this source import and are not available in a fresh checkout.
