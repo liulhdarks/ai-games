@@ -358,6 +358,7 @@ const fittings = [
   { name: "护理车", cost: 850, icon: "车", effect: "效率 +6%" },
   { name: "落地灯", cost: 190, icon: "灯", effect: "舒适度 +2" },
   { name: "饮水机", cost: 360, icon: "水", effect: "舒适度 +3" },
+  { name: "分类桶", cost: 320, icon: "洁", effect: "少扣 2 分" },
 ];
 // A plan uses metre cells. Columns increase towards the west, rows towards
 // the corridor. The same footprint model drives placement, saves and paths.
@@ -379,46 +380,107 @@ function fixtures(d) {
   return d.parts.flatMap((p,k)=>p?[{...p,...specs[k],id:k}]:[])
     .concat((d.furniture||[]).map((p,n)=>({...p,name:fittings[p.kind].name,w:1,h:1,id:3+n})));
 }
-function inside(a,x,y) {return x>=a.x&&y>=a.y&&x<a.x+a.w&&y<a.y+a.h}
-function fits(d) {
-  const used=new Set([d.door+(d.h-1)*d.w]);
-  for(const a of fixtures(d)){
-    if(!between(a.x,0,d.w-a.w)||!between(a.y,0,d.h-a.h))return false;
-    for(let x=a.x;x<a.x+a.w;x++)for(let y=a.y;y<a.y+a.h;y++){
-      const cell=x+y*d.w;
-      if(used.has(cell))return false;
-      used.add(cell);
-    }
+// A row bitset keeps old rectangular saves implicit and new outlines compact.
+function tile(d,x,y){
+  return x>=0&&y>=0&&x<d.w&&y<d.h&&(!d.rows||!!(d.rows[y]&(1<<x)));
+}
+function area(d){
+  if(!d.rows)return d.w*d.h;
+  return d.rows.reduce((n,b)=>n+b.toString(2).replaceAll("0","").length,0);
+}
+function doorSlot(d,x){
+  return between(x,1,d.w-2)&&[-1,0,1].every(dx=>tile(d,x+dx,d.h-1));
+}
+function coherent(d){
+  if(d.rows===undefined)return true;
+  if(!Array.isArray(d.rows)||d.rows.length!==d.h||!d.rows.every(r=>between(r,1,(1<<d.w)-1))||
+     !d.rows.some(r=>r&1)||!d.rows.some(r=>r&(1<<(d.w-1)))||area(d)<12)return false;
+  const q=[[Math.floor(Math.log2(d.rows[0])),0]],seen=new Set();
+  for(const [x,y] of q){
+    const key=x+y*d.w;
+    if(!tile(d,x,y)||seen.has(key))continue;
+    seen.add(key);q.push([x-1,y],[x+1,y],[x,y-1],[x,y+1]);
+  }
+  return seen.size===area(d);
+}
+function perimeter(d){
+  const edges=[];
+  for(let y=0;y<d.h;y++)for(let x=0;x<d.w;x++)if(tile(d,x,y)){
+    if(!tile(d,x-1,y))edges.push([x,y,x,y+1]);
+    if(!tile(d,x+1,y))edges.push([x+1,y,x+1,y+1]);
+    if(!tile(d,x,y-1))edges.push([x,y,x+1,y]);
+    if(!tile(d,x,y+1))edges.push([x,y+1,x+1,y+1]);
+  }
+  return edges;
+}
+function scanInk(ink,w,h){
+  const rows=Array(h).fill(0);
+  for(const [x,y,u] of ink)if(x===u)rows[y]^=(1<<x)-1;
+  return {w,h,rows};
+}
+function radians(a){return (a.angle||0)*Math.PI/180}
+function axes(a){
+  const theta=radians(a),c=Math.cos(theta),s=Math.sin(theta);
+  return {x:a.x+a.w/2,y:a.y+a.h/2,c,s,w:a.w/2,h:a.h/2};
+}
+function inside(a,x,y){
+  const b=axes(a),u=x-b.x,v=y-b.y;
+  const i=u*b.c+v*b.s,j=v*b.c-u*b.s;
+  return i>=-b.w&&i<b.w&&j>=-b.h&&j<b.h;
+}
+// Separating axes of both oriented rectangles, allowing flush contact.
+function intersects(a,b){
+  const dx=b.x-a.x,dy=b.y-a.y,c=Math.abs(a.c*b.c+a.s*b.s),s=Math.abs(a.s*b.c-a.c*b.s);
+  return Math.abs(dx*a.c+dy*a.s)<a.w+b.w*c+b.h*s-1e-7&&
+    Math.abs(dy*a.c-dx*a.s)<a.h+b.h*c+b.w*s-1e-7&&
+    Math.abs(dx*b.c+dy*b.s)<b.w+a.w*c+a.h*s-1e-7&&
+    Math.abs(dy*b.c-dx*b.s)<b.h+a.h*c+a.w*s-1e-7;
+}
+function square(x,y,r=.5){return {x,y,c:1,s:0,w:r,h:r}}
+function fits(d){
+  const used=[square(d.door+.5,d.h-.5)];
+  for(const p of fixtures(d)){
+    if(!Number.isFinite(p.x)||!Number.isFinite(p.y)||!between(p.angle??0,0,359))return false;
+    const a=axes(p),dx=Math.abs(a.c)*a.w+Math.abs(a.s)*a.h,dy=Math.abs(a.s)*a.w+Math.abs(a.c)*a.h;
+    if(a.x<dx-1e-7||a.y<dy-1e-7||a.x+dx>d.w+1e-7||a.y+dy>d.h+1e-7||used.some(b=>intersects(a,b)))return false;
+    if(d.rows)for(let x=0;x<d.w;x++)for(let y=0;y<d.h;y++)
+      if(!tile(d,x,y)&&intersects(a,square(x+.5,y+.5)))return false;
+    used.push(a);
   }
   return true;
 }
-function accessPath(d) {
+function accessPath(d){
   if(!d.parts[0])return null;
-  const pieces=fixtures(d), main=pieces[0], row=main.y+main.h;
-  const start=[d.door,d.h-1],queue=[[start]],seen=new Set();
+  const pieces=fixtures(d).map(axes),main=pieces[0];
+  const queue=[[[d.door,d.h-1]]],seen=new Set([d.door+(d.h-1)*d.w]);
   for(const path of queue){
-    const [x,y]=path.at(-1),id=x+y*d.w;
-    if(seen.has(id))continue;
-    seen.add(id);
-    if(y===row && x>=main.x && x<main.x+main.w)return path;
+    const [x,y]=path.at(-1),dx=x+.5-main.x,dy=y+.5-main.y;
+    const forward=dy*main.c-dx*main.s-main.h;
+    if(forward>=.25&&forward<=1.32&&Math.abs(dx*main.c+dy*main.s)<main.w)return path;
     for(const [u,v] of [[x,y-1],[x-1,y],[x+1,y],[x,y+1]]){
-      if(between(u,0,d.w-1)&&between(v,0,d.h-1)&&!seen.has(u+v*d.w)&&!pieces.some(a=>inside(a,u,v)))
-        queue.push([...path,[u,v]]);
+      const id=u+v*d.w;
+      if(!tile(d,u,v)||seen.has(id))continue;
+      const lane=square((x+u+1)/2,(y+v+1)/2,.27);
+      lane.w+=Math.abs(x-u)/2;lane.h+=Math.abs(y-v)/2;
+      if(pieces.some(a=>intersects(a,lane)))continue;
+      seen.add(id);queue.push([...path,[u,v]]);
     }
   }
   return null;
 }
+
 function validLayout(d,hall=false){
   if(!d || typeof hall!=="boolean" || d.hall!==hall || !between(d.type,0,hall?3:11) ||
     !between(d.w,4,hall?4:8)||!between(d.h,4,hall?5:6)||!between(d.left,0,hall?0:20-d.w)||
-    !between(d.door,1,d.w-2)||!Array.isArray(d.parts)||d.parts.length!==3||
-    !d.parts.every(p=>p&&between(p.x,0,d.w-1)&&between(p.y,0,d.h-1))||
+    !coherent(d)||!doorSlot(d,d.door)||!Array.isArray(d.parts)||d.parts.length!==3||
+    !d.parts.every(p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y))||
     !Array.isArray(d.furniture)||d.furniture.length>d.w*d.h||
-    d.furniture.some(a=>!a||!between(a.kind,0,5)))return false;
+    d.furniture.some(a=>!a||!between(a.kind,0,6)))return false;
   return fits(d)&&!!accessPath(d);
 }
 function routeInside(d){
   const path=accessPath(d).map(([x,y])=>[cellX(d,x),-1.2-d.h+y+.5]);
+  if(fixtures(d).some(p=>p.angle||!Number.isInteger(p.x)||!Number.isInteger(p.y))||d.rows)return path;
   const end=path.at(-1),cx=cellX(d,d.parts[0].x+.5);
   // Never move the standing position into an occupied neighbouring cell.
   if(!fixtures(d).some(a=>inside(a,d.parts[0].x+(end[0]>cx?1:0),d.parts[0].y+kit(d.type)[0].h)))
@@ -444,6 +506,11 @@ function decode(raw) {
         ![0,1,2].every(i=>v.rooms[i]===i) ||
         !Array.isArray(v.p) || !between(v.today??0,0,3) || !between(v.tomorrow??0,0,3) ||
         !Array.isArray(v.records??[]) || ![v.wing,v.roster,v.visits,v.turnover,v.used,v.base].every(o=>o==null || (typeof o==="object"&&!Array.isArray(o)))) return null;
+    if((v.patrol!==undefined&&typeof v.patrol!=="boolean")||
+       !between(v.cleanSpend??0,0,1e10)||
+       (v.soil!==undefined&&(!v.soil||typeof v.soil!=="object"||Array.isArray(v.soil)||
+       Object.entries(v.soil).some(([k,n])=>!/^[0-8]$/.test(k)||+k>=v.rooms.length||!between(n,0,100)))))return null;
+    if(v.records?.some(r=>!between(r.hygiene??100,0,100)||!between(r.cleanSpend??0,0,1e10)))return null;
     if (v.base && !["done","earned","spent","lost","wait","number"].every(k=>Number.isFinite(v.base[k]))) return null;
     if (["seq","arrival","day","reward","career","contract"].some(k=>v[k]!=null&&!Number.isFinite(v[k]))) return null;
     if (new Set(v.p.map(p=>p.id)).size !== v.p.length) return null;
@@ -458,7 +525,7 @@ function decode(raw) {
       if(i<4||r===-1){ if(d)return null;continue; }
       if(!d||d.type!==r||d.hall||(d.parts!==undefined&&!validLayout(d))||!between(d.w,4,8)||!between(d.h,4,6)||!between(d.left,0,20-d.w)||
          !between(d.door,1,d.w-2)||!Array.isArray(d.furniture??[])||
-         d.furniture?.some(a=>!between(a.kind,0,5)||!between(a.x,0,d.w-1)||!between(a.y,0,d.h-1))) return null;
+         !d.parts&&d.furniture?.some(a=>!between(a.kind,0,6)||!between(a.x,0,d.w-1)||!between(a.y,0,d.h-1))) return null;
     }
     if(Object.values(v.wing??{}).some((a,n,all)=>all.slice(n+1).some(b=>overlap(a,b))))return null;
     if(Object.keys(v.wing??{}).some(i=>!between(+i,4,v.rooms.length-1))||
@@ -501,6 +568,7 @@ let g = recover() || {
   lost: 0,
 };
 function defaults(g) {
+  g.soil ??= {};g.cleanSpend ??= 0;g.patrol ??= false;
   g.wing ??= {};
   g.visits ??= {};
   g.turnover ??= {};
@@ -556,11 +624,12 @@ function fittingCost(list = []) {
   return list.reduce((n, a) => n + fittings[a.kind].cost, 0);
 }
 function comfort(list = []) {
-  return list.reduce((n, a) => n + [1, 2, 0, 0, 2, 3][a.kind], 0);
+  return list.reduce((n, a) => n + [1, 2, 0, 0, 2, 3, 0][a.kind], 0);
 }
 function furnish(i,d=g.wing[i]) {
   let back = -1.2 - d.h;
-  for (let a of d.furniture || []) {
+  for (const [index,a] of (d.furniture||[]).entries()) {
+    const from=batch.length;
     let x = cellX(d,a.x),
       z = back + a.y + 0.5;
     if (a.kind === 0) plant(x, z, 0.93);
@@ -591,6 +660,16 @@ function furnish(i,d=g.wing[i]) {
       box(x, 1.12, z + 0.3, 0.45, 0.35, 0.04, ink);
       for (let j of [-1, 1]) box(x + j * 0.11, 1.22, z + 0.36, 0.12, 0.07, 0.11, j > 0 ? blue : pink);
     }
+    if(a.kind===6){
+      for(const s of [-1,1]){
+        const lid=s<0?"008774":"286ab1";
+        box(x+s*.21,.76,z,.39,.78,.58,white);
+        box(x+s*.21,1.17,z,.41,.1,.6,lid);
+        box(x+s*.21,1.226,z,.24,.02,.19,ink);
+        box(x+s*.21,.86,z+.3,.22,.18,.025,lid);
+      }
+    }
+    if(a.angle&&d.parts)spinGroup(d,index+3,from,i);
   }
 }
 const studio = document.createElement("dialog");
@@ -837,6 +916,7 @@ function equipment(i,p) {
   if(i<3 && trays[i])return moveTray(i,progressOf(i,p));
   const mot = motors[i];
   if (!mot) return;
+  for(const m of Object.values(mot))if(m.pivot14)m.position.copyFrom(m.rest);
   const phase = progressOf(i,p), cycle = workingPhase(phase);
   const active = phase > 0.2 && phase < 0.8;
   const layout=planned(i), loc=layout&&anchors(layout);
@@ -868,6 +948,10 @@ function equipment(i,p) {
   if (mot.leftLamp) {
     mot.leftLamp.material = mats[active && cycle < 0.5 ? "ffe47d" : white];
     mot.rightLamp.material = mats[active && cycle >= 0.5 ? "ffe47d" : white];
+  }
+  for(const m of Object.values(mot))if(m.pivot14){
+    const [x,z]=turnPoint(m.pivot14,m.position.x,m.position.z);
+    m.position.x=x;m.position.z=z;
   }
   mot.status.material = mats[p ? mint : blue];
 }
@@ -917,6 +1001,12 @@ function attend(m, p, dt) {
       facing = 0;
       m.position.y += t * 1.06;
     }
+  }
+  if(loc&&t&&w.parts[0].angle){
+    const k=pivot(w,0);
+    const [x,z]=turnPoint(k,p.x+(m.position.x-p.x)/t,p.z+(m.position.z-p.z)/t);
+    m.position.x=p.x+(x-p.x)*t;m.position.z=p.z+(z-p.z)*t;
+    facing+=k.angle;
   }
   if (!m.placed) {
     m.rotation.y = facing;
@@ -1010,7 +1100,33 @@ function clinicalDesk(x,z,col) {
   box(x,1.39,z+.264,.58,.04,.19,white);
   for(const a of [-1,1])box(x+.61,1.408+a*.039,z+.04,.32,.05,.36,a>0?white:ink);
 }
+// Rotate geometry, active device parts and treatment poses about one pivot.
+function pivot(d,id){
+  const p=fixtures(d).find(a=>a.id===id);
+  if(!p?.angle)return null;
+  const b=axes(p);
+  return {x:landX(d)-b.x,z:-1.2-d.h+b.y,c:b.c,s:b.s,angle:-radians(p)};
+}
+function turnPoint(k,x,z){
+  if(!k)return [x,z];
+  return [k.x+(x-k.x)*k.c-(z-k.z)*k.s,k.z+(x-k.x)*k.s+(z-k.z)*k.c];
+}
+function spinMesh(m,k){
+  const [x,z]=turnPoint(k,m.position.x,m.position.z);
+  m.position.x=x;m.position.z=z;m.rotation.y+=k.angle;
+}
+function spinGroup(d,id,start,i){
+  const k=pivot(d,id);
+  if(!k)return;
+  for(const m of batch.slice(start))spinMesh(m,k);
+  if(id===0)for(const [name,m] of Object.entries(motors[i]||{})){
+    if(name==="status")continue;
+    m.rest=m.position.clone();m.pivot14=k;spinMesh(m,k);
+  }
+}
+
 function manualStation(i,d){
+  let from=batch.length;
   const r=d.type,col=colors[r],{x,z,sx,sz,cx,cz,back}=anchors(d);
   const seated=[0,1,2,5].includes(r);
   if(d.parts[0]){
@@ -1018,6 +1134,7 @@ function manualStation(i,d){
   else if(r===3)bed(x,z+1.48);
   else specialtyStation(i,r,col,x+.91,back,x,sx,true);
   }
+  spinGroup(d,0,from,i);from=batch.length;
   if(d.parts[1]){
   if(r===0)bed(sx,sz+1.53);
   else if(r===1){
@@ -1031,8 +1148,10 @@ function manualStation(i,d){
     orb(sx+.45,.83,sz+1.35,.84,.84,.84,blue);
   }else clinicalDesk(sx,sz+1.45,col);
   }
+  spinGroup(d,1,from,i);from=batch.length;
   if(d.parts[2])supportUnit(r,cx,cz,col);
-  return seated?[x,z+.61]:r===7?[sx+.42,sz+.48]:[sx,sz+.61];
+  spinGroup(d,2,from,i);
+  return turnPoint(pivot(d,seated?0:1),...(seated?[x,z+.61]:r===7?[sx+.42,sz+.48]:[sx,sz+.61]));
 }
 
 function clinicWindow(x,z,w,col) {
@@ -1157,6 +1276,47 @@ function specialtyStation(i,r,col,x,z,a,b,manual){
     }
   }
  }
+let partitions=[],builtEdges=new Set();
+// Keys use absolute west-wing grid coordinates. Each partition is emitted once.
+function wallSet(d,seen,col,base=landX(d),back=-1.2-d.h){
+  const lines=new Map();
+  for(const [x,y,u,v] of perimeter(d)){
+    if(y===d.h&&v===d.h&&d.door===x)continue;
+    const vertical=x===u,ax=base-x,az=back+y;
+    const key=[vertical,Math.round(ax*100),Math.round(az*100)].join("/");
+    if(seen.has(key))continue;
+    seen.add(key);
+    const kind=vertical?"side":y===0?"glass":y===d.h?"front":"step";
+    const lineKey=kind+"/"+(vertical?x:y);
+    if(!lines.has(lineKey))lines.set(lineKey,{kind,vertical,fixed:vertical?x:y,units:[]});
+    lines.get(lineKey).units.push(vertical?y:x);
+  }
+  for(const {kind,vertical,fixed,units} of lines.values()){
+    units.sort((a,b)=>a-b);
+    for(let j=0;j<units.length;){
+      const begin=units[j++];
+      let end=begin+1;
+      while(units[j]===end){end++;j++}
+      const length=end-begin,mid=(begin+end)/2;
+      if(vertical)wall(base-fixed,back+mid,.12,length,col,1.12);
+      else if(kind==="glass"&&length>=2)clinicWindow(base-mid,back+fixed,length,col);
+      else wall(base-mid,back+fixed,length,.13,col,kind==="front"?(d.door<0 ? .38 : .8):1.1);
+    }
+  }
+  if(d.door>=0){
+    const door=base-d.door-.5;
+    for(const s of [-1,1])box(door+s*.51,1,back+d.h,.11,1.35,.2,col);
+    box(door,.39,back+d.h+.02,1,.04,.42,col);
+  }
+}
+function rebuildWalls(exclude=-1){
+  for(const m of partitions)m.dispose();
+  builtEdges=new Set();
+  for(const [id,d] of Object.entries(g.wing))if(+id!==exclude)
+    wallSet(d,builtEdges,colors[d.type]);
+  partitions=merge();
+}
+
 function west(i) {
   unmount(i);
   let d=planned(i)||g.wing[i],{w,h}=d,
@@ -1165,41 +1325,12 @@ function west(i) {
     r = g.rooms[i],
     col = colors[r],
     door = doorX(i);
-  box(
-    x,
-    0.342,
-    z + h / 2,
-    w,
-    0.06,
-    h,
-    [
-      "cce3f7",
-      "d9d8ed",
-      "bbead9",
-      "f9dbcf",
-      "c9e3f8",
-      "ffedc9",
-      "cfeeee",
-      "deecc6",
-      "ffded9",
-      "e4ddf9",
-      "cbefea",
-      "ffebc9",
-    ][r],
-  );
-  if(d.parts)clinicWindow(x,z,w,col);
-  else{
-    wall(x, z, w, 0.13, col, 2.5);
-    windowPane(x, z + 0.13, w - 1.4);
-  }
-  for (let j of [-1, 1]) {
-    wall(x + (j * w) / 2, z + h / 2, 0.12, h, col, 1.12);
-    let edge = x + (j * w) / 2,
-      inner = door + j * 0.68;
-    wall((edge + inner) / 2, -1.2, Math.abs(edge - inner), 0.14, col, 0.8);
-    box(inner, 1, -1.2, 0.12, 1.35, 0.2, col);
-  }
-  box(door, 0.39, -1.18, 1.36, 0.04, 0.42, col);
+  const shade=["cce3f7","d9d8ed","bbead9","f9dbcf","c9e3f8","ffedc9",
+    "cfeeee","deecc6","ffded9","e4ddf9","cbefea","ffebc9"][r];
+  if(!d.rows)box(x,.342,z+h/2,w,.06,h,shade);
+  else for(let u=0;u<w;u++)for(let v=0;v<h;v++)if(tile(d,u,v))
+    box(cellX(d,u),.342,z+v+.5,.998,.06,.998,shade);
+  if(i===3)wallSet(d,new Set(),col);
   markPlaces(i, col);
   mount(i, "status", box(door + 0.68, 1.76, -1.2, 0.15, 0.15, 0.21, blue));
   let a = x - 1.06,
@@ -1212,6 +1343,7 @@ function west(i) {
   if(workerPos)worker.position.set(workerPos[0],.38,workerPos[1]);
   else worker.position.set(r === 3 || r === 7 ? x : r === 4 || r === 6 || r >= 8 ? b : a, 0.38, z + 1.08);
   meshes[i] = merge();
+  if(i>=4)rebuildWalls();
   if (!nodes[i]) nodes[i] = tag("", x, 2.85, z + 0.7);
   else tags.find(t=>t.el===nodes[i]).z=z+.7;
 }
@@ -2039,6 +2171,75 @@ function confirmProjectUI(i, act) {
     act("返回","openPanel('三日挑战')") + " " + (i === 2 && specialtyTypes().length < 2 ?
       act("建造专科","openPanel('建造')") : act("确认报名","signProject("+i+","+c.start+")"));
 }
+function cleanScore(i){return 100-(g.soil[i]||0)}
+function hygiene(){
+  const rooms=g.rooms.flatMap((r,i)=>r<0?[]:[cleanScore(i)]);
+  return Math.round(rooms.reduce((a,b)=>a+b,0)/rooms.length);
+}
+function hasBin(i){return (planned(i)||g.wing[i])?.furniture?.some(p=>p.kind===6)}
+function collectWaste(i){
+  const gain=[1,3,4,6].includes(g.rooms[i])?4:3;
+  g.soil[i]=Math.min(100,(g.soil[i]||0)+(hasBin(i)?gain-2:gain));
+}
+function cleanRoom(i,auto=false){
+  if(g.rooms[i]<0||!g.soil[i]||stalePage())return;
+  const fee=auto?95:75;
+  if(g.money<fee){if(!auto)toast("保洁预算不足");return}
+  const old=g.soil[i];
+  pay(fee);g.soil[i]=0;g.cleanSpend+=fee;
+  if(!auto){
+    if(!save()){
+      g.money+=fee;g.spent-=fee;g.cleanSpend-=fee;g.soil[i]=old;
+      return toast("保存失败，已退回清扫费");
+    }
+    draw();toast(names[g.rooms[i]]+"已清扫 · 洁净度 100");
+  }
+  invalidateScene();
+}
+function contractCleaning(){
+  if(stalePage())return;
+  g.patrol=!g.patrol;
+  if(!save()){g.patrol=!g.patrol;return toast("无法保存巡检设置")}
+  draw();
+}
+function inspectWard(){
+  if(!g.patrol)return;
+  let worst=-1;
+  g.rooms.forEach((r,i)=>{
+    if(r>=0&&cleanScore(i)<75&&(worst<0||cleanScore(i)<cleanScore(worst)))worst=i;
+  });
+  if(worst>=0)cleanRoom(worst,true);
+}
+function sanitationUI(row,act){
+  return '<div class="focus"><small>全院平均洁净度</small><h2>'+hygiene()+' / 100</h2>'+
+    '今日清扫支出 ¥'+g.cleanSpend+'</div>'+
+    row("保洁巡检 · 每次 ¥95",act(g.patrol?"停用巡检":"开启巡检","contractCleaning()"))+
+    '<p>每 30 个游戏分钟检查一次，优先清扫低于 75 分且最脏的科室。预算不足时暂停。每天打烊后基础保洁恢复 35 分。</p>'+
+    g.rooms.map((r,i)=>r<0?"":row('<span>'+names[r]+' · '+cleanScore(i)+
+      '<meter min="0" max="100" low="55" high="75" optimum="100" value="'+cleanScore(i)+'"></meter><small>'+
+      (hasBin(i)?"已安装分类桶":"每次接诊 −"+([1,3,4,6].includes(r)?4:3))+'</small></span>',
+      g.soil[i]?act("清扫 ¥75","cleanRoom("+i+")"):"已清洁")).join("")+
+    '<p>低于 55 分时门口出现污迹。全院低于 80 分会影响星级。布置分类桶可让每次接诊少扣 2 分，同室不叠加。</p>';
+}
+let dirtMeshes=[],dirtKey="";
+function drawDirt(){
+  const dirty=g.rooms.flatMap((r,i)=>r>=0&&cleanScore(i)<55?[doorX(i)]:[]);
+  const key=dirty.join("/");
+  if(key===dirtKey)return;
+  dirtKey=key;
+  for(const m of dirtMeshes)m.dispose();
+  for(const x of dirty){
+    for(const [dx,z,size] of [[.15,-.42,.32],[-.14,-.28,.17],[.32,-.19,.12]]){
+      const spot=tube(x+dx,.364,z,size,.016,size*.7,"ab8055");
+      spot.rotation.y=.36;
+    }
+  }
+  const pending=sceneDirty;
+  dirtMeshes=merge();
+  sceneDirty=pending;
+}
+
+
 function settle(day) {
   const ending = g.project && day === g.project.start+2;
   const payout = finishProject(day);
@@ -2053,6 +2254,8 @@ function settle(day) {
   g.spent += wageBill;
   g.money -= wageBill;
   let a = activity();
+  a.cleanSpend=g.cleanSpend;a.hygiene=hygiene();g.cleanSpend=0;
+  for(const k of Object.keys(g.soil))g.soil[k]=Math.max(0,g.soil[k]-35);
   a.payroll = wageBill;
   a.program = g.today;
   a.grant = grant;
@@ -2146,6 +2349,7 @@ function goalUI(act, row) {
         : act("前往" + link, "openPanel('" + link + "')"),
     ) +
     "</div>" +
+    row("洁净度 "+hygiene()+" / 100",act("环境卫生","openPanel(&quot;环境卫生&quot;)")) +
     challengeLink(row,act) +
     milestones
       .map((m, i) => row(m[0], i < g.career ? "✓ 已完成" : i === g.career ? "进行中" : "待解锁"))
@@ -2234,6 +2438,7 @@ function finances(row, act) {
     y = g.records[0];
   return (
     row("本机进度", act("存档管理", "showVault()")) +
+    row("洁净度 "+hygiene()+" / 100",act("环境卫生","openPanel(&quot;环境卫生&quot;)")) +
     challengeLink(row,act) +
     row("今日 · " + programs[g.today][0], act("安排明天", "openPanel('运营计划')")) +
     '<div class="focus"><small>今日净现金流 · 未结算工资 ¥' +
@@ -2246,7 +2451,7 @@ function finances(row, act) {
     row("累计完成 / 满员分流", g.done + " / " + g.lost + " 人") +
     row("诊疗收入", "¥" + (g.earned - g.reward)) +
     row("奖励收入", "¥" + g.reward) +
-    row("建设、人事及工资", "¥" + g.spent) +
+    row("建设、人事及保洁", "¥" + g.spent) +
     (y
       ? "<h4>近七日结算</h4>" +
         drawTrends() +
@@ -2259,6 +2464,7 @@ function finances(row, act) {
                 d.done +
                 " 人<small>" +
                 programs[d.program || 0][0] +
+                (Number.isFinite(d.hygiene)?" · 洁净 "+d.hygiene+" · 清扫 ¥"+d.cleanSpend:"") +
                 (d.grant ? " · 补贴 ¥" + d.grant : "") +
                 (d.payout ? " · 挑战 ¥" + d.payout : d.payout === 0 ? " · 挑战未达标" : "") +
                 "</small></span>",
@@ -2349,6 +2555,7 @@ function ahead(p) {
   return q;
 }
 function tick(dt) {
+  if(Math.floor((g.t+dt)/10)!==Math.floor(g.t/10))inspectWard();
   g.t += dt;
   if (g.t >= (g.arrival ?? 0)) {
     const surge = g.project?.kind === 0 && challengeDay() === 2;
@@ -2438,6 +2645,7 @@ function tick(dt) {
         if (challengeDay() > 0) g.project.counts[g.rooms[i]]++;
         let fee = serviceFee(g.rooms[i]);
         p.paid = (p.paid ?? p.plan.slice(0, p.stage).reduce((v, r) => v + (fees[r] || 0), 0)) + fee;
+        collectWaste(i);
         g.visits[i] = (g.visits[i] || 0) + 1;
         g.turnover[i] = (g.turnover[i] || 0) + fee;
         g.money += fee;
@@ -2815,7 +3023,7 @@ function swapHospital(state) {
   }
   tags=tags.filter(t=>!nodes.slice(4).includes(t.el));
   centers.length=staff.length=meshes.length=nodes.length=4;
-  g=defaults(state);
+  g=defaults(state);rebuildWalls();
   g.seq ??= Math.max(1,...g.p.map(p=>p.order||0));
   if (g.day==null && g.t>=240) g.day=Math.floor(g.t/240);
   // Settle the reused front-desk and clinic rigs onto the restored poses.
@@ -2963,7 +3171,7 @@ function available(d) {
 }
 function bonus(d) {
   return d
-    ? Math.min(24, Math.floor((d.w * d.h - 16) * 0.8)) +
+    ? Math.max(0, Math.min(24, Math.floor((area(d) - 16) * 0.8))) +
         Math.min(
           20,
           (d.furniture || []).reduce((n, p) => n + (p.kind === 2 ? 4 : p.kind === 3 ? 6 : 0), 0),
@@ -2971,11 +3179,12 @@ function bonus(d) {
     : 0;
 }
 function quote(d) {
-  return prices[d.type] + (d.w * d.h - 16) * 90;
+  return prices[d.type] + (area(d) - 16) * 90;
 }
 // A wall is an undirected unit edge. Straight strokes join existing runs,
 // diagonal strokes trace a rectangle. Only a closed shell can take a door.
 planner.id="architect";
+let brushMode=false,freePlace=false,turn=0;
 let phaseBuild=0,wallInk=[],origin=0,planUndo=[],pick=0,extras=false,remodel=-1;
 let hoverPlan=null,stamp=0,pointStart=null,planNote="",savedPlan=null;
 function bounds(ink){
@@ -3002,15 +3211,42 @@ function stroke(ink,[x,y],[u,v]){
 }
 function measure(ink=wallInk){
   const rect=bounds(ink);
-  if(!rect)return {error:"在地面斜拖围墙，或依次点两个对角"};
+  if(!rect)return {error:"斜拖围墙，或用「加减格」绘制异形房间"};
   const {l,t,w,h}=rect;
-  if(!w||!h||ink.length!==2*(w+h)||ink.some(([x,y,u,v])=>
-    x===u?x!==l&&x!==l+w:y!==t&&y!==t+h))return {error:"墙还没围合，请补齐四边或斜拖重画"};
-  if(w<4||h<4)return {error:"至少需要 4 × 4 格，斜拖可以重画"};
+  if(!w||!h)return {error:"继续画墙，围合后可设置入口"};
+  const shape=scanInk(ink.map(([x,y,u,v])=>[x-l,y-t,u-l,v-t]),w,h);
+  const edges=new Set(ink.map(String)),outline=perimeter(shape);
+  if(outline.length!==ink.length||outline.some(([x,y,u,v])=>!edges.has(String([x+l,y+t,u+l,v+t]))))
+    return {error:"墙还没围合，请补齐缺口"};
+  if(w<4||h<4||area(shape)<12)return {error:"宽和深至少 4 格，使用面积至少 12 ㎡"};
+  if(!coherent(shape))return {error:"地面需要连成一片，不能只连对角"};
+  if(!Array.from({length:w},(_,x)=>doorSlot(shape,x)).some(Boolean))
+    return {error:"靠走廊一侧需连续 3 格设置入口"};
   const left=draft.hall?0:origin+l;
   if(!draft.hall&&!available({left,w}))return {error:"与已建科室重叠，请换一片空地"};
-  return {left,w,h};
+  return {left,w,h,...(area(shape)===w*h?{}:{rows:shape.rows})};
 }
+function brushCell(e){
+  const [w,h]=plotSize(),[x,y]=coord(e).map(Math.floor);
+  if(x<0||x>=w||y<0||y>=h||(!draft.hall&&!available({left:origin+x,w:1})))return;
+  const shape=drag.shape;
+  drag.erase??=tile(shape,x,y);
+  // Cover skipped tiles on fast swipes, including a connected elbow on diagonals.
+  let [u,v]=drag.lastCell||[x,y];
+  const paint=(a,b)=>{
+    if(draft.hall||available({left:origin+a,w:1})){
+      if(drag.erase)shape.rows[b]&=~(1<<a);else shape.rows[b]|=1<<a;
+    }
+  };
+  paint(u,v);
+  while(u!==x||v!==y){
+    if(u!==x){u+=Math.sign(x-u);paint(u,v)}
+    if(v!==y){v+=Math.sign(y-v);paint(u,v)}
+  }
+  drag.lastCell=[x,y];
+  hoverPlan=perimeter(shape);
+}
+
 function emptyDraft(hall){
   return {hall,left:0,w:0,h:0,door:-1,type:-1,parts:[null,null,null],furniture:[]};
 }
@@ -3020,12 +3256,13 @@ function firstPlot(){
 }
 function resetPlot(hall){
   origin=hall?0:Math.max(0,firstPlot());
-  draft=emptyDraft(hall);wallInk=[];phaseBuild=0;planUndo=[];
+  brushMode=false;turn=0;draft=emptyDraft(hall);wallInk=[];phaseBuild=0;planUndo=[];
   extras=false;pick=0;pointStart=null;planNote="";
 }
 function beginDesign(){
   oldSpeed=speed;speed=0;last=0;update();release();closePanel();clearGesture();
   drag=null;planNote="";pointStart=null;
+  if(remodel>=4)rebuildWalls(remodel);
   priorView={tx,tz,scale,az};
   planner.open=true;planner.hidden=false;redraw();planner.scrollTop=0;
 }
@@ -3039,15 +3276,15 @@ function refitPlan(i){
   if(!planned(i)||stalePage())return;
   if(busyPlan(i))return toast("患者正在使用这间科室，请在空闲时调整");
   remodel=i;phaseBuild=3;pick=0;extras=false;planUndo=[];
-  draft=structuredClone(planned(i));
+  draft=structuredClone(planned(i));turn=draft.parts[0].angle||0;
   beginDesign();
 }
 function busyPlan(i){
   return queue(i).length||g.p.some(p=>p.z<-1.1&&Math.abs(p.x-centers[i])<planned(i).w/2);
 }
-function planState(){return structuredClone({draft,wallInk,origin,phaseBuild,pick,extras})}
+function planState(){return structuredClone({draft,wallInk,origin,phaseBuild,pick,extras,turn,brushMode,freePlace})}
 function restoreDrawing(s){
-  ({draft,wallInk,origin,phaseBuild,pick,extras}=structuredClone(s));
+  ({draft,wallInk,origin,phaseBuild,pick,extras,turn,brushMode,freePlace}=structuredClone(s));
   pointStart=null;planNote="";
 }
 function checkpoint(){planUndo.push(planState());if(planUndo.length>60)planUndo.shift()}
@@ -3059,6 +3296,7 @@ function rewind(){
 planner.onclose=()=>{
   if(!priorView)return;
   clearDraft();maskRoom(-1);hoverPlan=null;
+  if(remodel>=4)rebuildWalls();
   ({tx,tz,scale,az}=priorView);priorView=null;view();
   if(remodel<0&&wallInk.length)savedPlan=planState();
   drag=null;speed=conflict?0:oldSpeed;last=0;update();
@@ -3067,6 +3305,7 @@ function nextBuild(){
   if(phaseBuild===0){
     const size=measure();if(size.error)return;
     checkpoint();
+    delete draft.rows;
     Object.assign(draft,size,{door:-1,type:-1,parts:[null,null,null],furniture:[]});
   }else if(phaseBuild===1){
     if(draft.door<1)return;
@@ -3077,7 +3316,7 @@ function nextBuild(){
 function chooseKit(type){
   if(phaseBuild!==2||!between(type,0,draft.hall?3:11))return;
   checkpoint();draft.type=type;draft.parts=[null,null,null];draft.furniture=[];
-  phaseBuild=3;extras=false;pick=0;planNote="";redraw();
+  phaseBuild=3;extras=false;pick=0;turn=0;planNote="";redraw();
 }
 function planBack(){
   if(!phaseBuild||remodel>=0)return;
@@ -3097,26 +3336,51 @@ function componentCost(type,k){
   return [equipment-helper-support,helper,support][k];
 }
 function costOf(d){
-  return 1100+(d.w*d.h-16)*90+fittingCost(d.furniture)+
+  return 1100+(area(d)-16)*90+fittingCost(d.furniture)+
     d.parts.reduce((sum,p,k)=>sum+(p?componentCost(d.type,k):0),0);
 }
 function changeCost(){
   return costOf(draft)-(remodel>=0?costOf(planned(remodel)):0);
 }
 function selectDevice(id){
+  turn=fixtures(draft).find(p=>p.id===id)?.angle||0;
   pick=id;extras=id<0||id>=3;planNote="";redraw();
+}
+function previewAngle(input){
+  const angle=Number(input.value);
+  input.nextElementSibling.textContent=angle+"°";
+  if(pick<0||pick<3&&!draft.parts[pick])return;
+  const d=structuredClone(draft);
+  const part=pick<3?d.parts[pick]:d.furniture[pick-3];
+  part.angle=angle;
+  hoverPlan=fits(d)?d:null;
+  $("architectHint").textContent=!hoverPlan?"旋转会碰到墙或设备":d.parts[0]&&!accessPath(d)?
+    "请给主设备正前方留出通路":"松手确认角度";
+  paintPlan();
+  hoverPlan=null;
+}
+function setAngle(deg){
+  const angle=(Math.round(deg)+360)%360;
+  const d=structuredClone(draft),p=pick<0?null:pick<3?d.parts[pick]:d.furniture[pick-3];
+  if(p){
+    p.angle=angle;
+    if(!fits(d)){planNote="旋转会碰到墙或设备，请先向空地移动";return redraw()}
+  }
+  checkpoint();draft=d;turn=angle;planNote="";redraw();
 }
 function removeDevice(){
   if(!fixtures(draft).some(p=>p.id===pick))return;
   checkpoint();
   if(pick<3)draft.parts[pick]=null;
-  else {draft.furniture.splice(pick-3,1);pick=-1}
+  else {draft.furniture.splice(pick-3,1);pick=-1;turn=0}
   planNote="";redraw();
 }
 function proposed(x,y,id){
   const d=structuredClone(draft);
-  if(id<0)d.furniture.push({kind:-1-id,x,y,flip:false});
-  else if(id<3)d.parts[id]={x,y};
+  const angle=id===pick?turn:fixtures(draft).find(p=>p.id===id)?.angle||0;
+  const point=angle?{x,y,angle}:{x,y};
+  if(id<0)d.furniture.push({kind:-1-id,...point,flip:false});
+  else if(id<3)d.parts[id]=point;
   else Object.assign(d.furniture[id-3],{x,y});
   return fits(d)?d:null;
 }
@@ -3126,6 +3390,12 @@ function footprint(id){
 }
 function positionAt([x,y],id,offset){
   const {w,h}=footprint(id),a=Math.floor(x),b=Math.floor(y);
+  const angle=id===pick?turn:fixtures(draft).find(p=>p.id===id)?.angle||0;
+  if(freePlace||angle){
+    const step=freePlace?100:2;
+    return proposed(Math.round((x-(offset?.[0]??w/2))*step)/step,
+                    Math.round((y-(offset?.[1]??h/2))*step)/step,id);
+  }
   const starts=[];
   for(let col=a-w+1;col<=a;col++)for(let row=b-h+1;row<=b;row++)
     starts.push([col,row,Math.hypot(x-col-(offset?.[0]??w/2),y-row-(offset?.[1]??h/2))]);
@@ -3141,16 +3411,17 @@ function positionAt([x,y],id,offset){
   return fallback;
 }
 function layDevice(candidate,id){
-  if(!candidate){planNote="放不下，试试浅绿色区域或移动已有设备";return redraw()}
+  if(!candidate){planNote="放不下，请避开墙壁、入口和已有设备";return redraw()}
   checkpoint();draft=candidate;planNote="";
   if(id>=0&&id<3){
     const next=draft.parts.findIndex(a=>!a);
     pick=next<0?id:next;extras=false;
   }else {pick=id<0?draft.furniture.length+2:id;extras=true}
+  turn=fixtures(draft).find(p=>p.id===pick)?.angle||0;
   redraw();
 }
 function placeDoor(x){
-  if(!between(x,1,draft.w-2)){planNote="门两边都需要留墙，请选中间的门位";return redraw()}
+  if(!doorSlot(draft,x)){planNote="门两边都需要留墙，请选中间的门位";return redraw()}
   checkpoint();draft.door=x;planNote="";redraw();
 }
 function coord(e,snap=false){
@@ -3180,6 +3451,9 @@ planner.onpointerdown=e=>{
   if(!option&&!found&&(x<-.55||x>w+.55||y<-.55||y>h+.55))return;
   drag={id:e.pointerId,at,from:[e.clientX,e.clientY],tray:!!option,found,
     item:option?+option.dataset.kit:found?found.id:pick,offset:found?[x-found.x,y-found.y]:null};
+  if(!phaseBuild&&brushMode){
+    drag.shape=scanInk(wallInk,w,h);brushCell(e);paintPlan();
+  }
   (option?planner:c).setPointerCapture?.(e.pointerId);
   e.preventDefault();
 };
@@ -3188,6 +3462,7 @@ function checkDrag(e){
   const pt=coord(e,!phaseBuild);
   drag.moved||=Math.hypot(e.clientX-drag.from[0],e.clientY-drag.from[1])>7;
   if(phaseBuild===0){
+    if(drag.shape){brushCell(e);return true}
     const start=pointStart||drag.at;
     // Snap slight fingertip wobble on a long stroke to the intended axis.
     if(Math.abs(start[0]-pt[0])>=4 && Math.abs(start[1]-pt[1])===1)pt[1]=start[1];
@@ -3198,7 +3473,7 @@ function checkDrag(e){
     const [x,y]=pt;
     hoverPlan=x>=0&&x<draft.w&&y>=0&&y<draft.h?positionAt(pt,drag.item,drag.offset):null;
   }
-  if(phaseBuild===3&&drag.found&&drag.offset[1]<0){
+  if(phaseBuild===3&&drag.found&&drag.offset[1]<0&&!freePlace&&!drag.found.angle){
     const floor=[pt[0]-drag.offset[0]+.5,pt[1]-drag.offset[1]+.5];
     hoverPlan=positionAt(floor,drag.item,[.5,.5]);
   }
@@ -3212,7 +3487,8 @@ planner.onpointerup=e=>{
   const a=drag,proposal=hoverPlan,[x,y]=coord(e);
   drag=null;hoverPlan=null;
   if(phaseBuild===0){
-    if(!a.moved&&!pointStart){pointStart=a.at;planNote="再点另一端，或对角点围合";return redraw()}
+    if(a.shape&&!proposal)return redraw();
+    if(!a.shape&&!a.moved&&!pointStart){pointStart=a.at;planNote="再点另一端，或对角点围合";return redraw()}
     checkpoint();wallInk=proposal;pointStart=null;planNote="";redraw();
   }else if(phaseBuild===1){
     if(y>=draft.h-1.4&&y<=draft.h+.3)placeDoor(Math.floor(x));
@@ -3260,30 +3536,17 @@ function maskRoom(i){
   for(const m of obscured){m.setEnabled?.(false);m.draftHidden=true}
   revision++;
 }
-function shell(x,z,w,h,col,door){
-  clinicWindow(x,z,w,col);
-  for(const s of [-1,1]){
-    const edge=x+s*w/2;
-    wall(edge,z+h/2,.12,h,col,1.12);
-    if(door!=null){
-      const inner=door+s*.68;
-      wall((edge+inner)/2,z+h,Math.abs(edge-inner),.14,col,.8);
-      box(inner,1,z+h,.12,1.35,.2,col);
-    }
-  }
-  if(door==null)wall(x,z+h,w,.14,col,.38);
-  else box(door,.39,z+h+.02,1.36,.04,.42,col);
-}
 function paintPlan(){
   const {w,h,left,back}=plotFrame();
   const ink=phaseBuild?[]:hoverPlan||wallInk;
   const d=phaseBuild===3&&hoverPlan||draft;
+  const painted=scanInk(ink,w,h);
   const rect=bounds(ink), closed=!phaseBuild&&!measure(ink).error;
-  const key=JSON.stringify([left,phaseBuild,ink,d,pointStart,pick,drag?.item,!!drag?.moved]);
+  const key=JSON.stringify([left,phaseBuild,ink,d,pointStart,pick,brushMode,turn,freePlace,drag?.item,!!drag?.moved]);
   if(key===lastPreview)return;
   clearDraft();lastPreview=key;
   const valid=new Set(), active=drag?.item??pick;
-  if(phaseBuild===3&&!drag){
+  if(phaseBuild===3&&!drag&&!hoverPlan&&!turn&&!freePlace){
     const f=footprint(pick);
     for(let y=0;y<=h-f.h;y++)for(let x=0;x<=w-f.w;x++){
       const test=proposed(x,y,pick);
@@ -3295,14 +3558,15 @@ function paintPlan(){
   for(let x=0;x<w;x++)for(let y=0;y<h;y++){
     if(!phaseBuild&&!draft.hall&&!available({left:origin+x,w:1}))continue;
     const item=pieces.find(a=>inside(a,x+.5,y+.5));
-    const filled=closed&&x>=rect.l&&x<rect.l+rect.w&&y>=rect.t&&y<rect.t+rect.h;
+    if(phaseBuild&&!tile(d,x,y))continue;
+    const filled=(closed||brushMode)&&tile(painted,x,y);
     const color=item?(item.id===active?"ffc664":"a2cddc"):
       valid.has(x+y*w)||filled?"8be0c7":phaseBuild?"d9edf1":"b1d9dc";
     box(left-x-.5,.363,back+y+.5,.956,.04,.956,color);
   }
   const col=colors[d.type]||"008f84";
   if(!phaseBuild){
-    if(closed)shell(left-rect.l-rect.w/2,back+rect.t,rect.w,rect.h,col,null);
+    if(closed)wallSet({...measure(ink),door:-1},new Set(builtEdges),col,left-rect.l,back+rect.t);
     else for(const [x,y,u,v] of ink)
       wall(left-(x+u)/2,back+(y+v)/2,x===u?.12:1,y===v?.12:1,"ee9751",.74);
     for(let x=0;x<=w;x++)for(let y=0;y<=h;y++){
@@ -3312,8 +3576,9 @@ function paintPlan(){
       box(left-x,.406,back+y,size,.046,size,selected?"ff9f24":"147a80");
     }
   }else{
-    shell(left-w/2,back,w,h,col,d.door<0?null:cellX(d,d.door));
+    wallSet(d,new Set(builtEdges),col);
     if(phaseBuild===1)for(let x=1;x<w-1;x++){
+      if(!doorSlot(d,x))continue;
       const mid=cellX(d,x),z=back+h-.57;
       box(mid,.414,z,.88,.048,.85,x===d.door?"ffac35":"008879");
       box(mid,.45,z,.43,.022,.09,white);
@@ -3322,6 +3587,15 @@ function paintPlan(){
     if(phaseBuild===3){
       for(const [x,y] of accessPath(d)||[])tube(cellX(d,x),.403,back+y+.5,.19,.03,.19,"00836d");
       manualStation(9,d);furnish(9,d);
+      const a=pieces.find(p=>p.id===active);
+      if(a){
+        const q=axes(a),px=left-q.x,pz=back+q.y;
+        for(const s of [-1,1]){
+          box(px+s*q.w*q.c,.409,pz+s*q.w*q.s,.055,.04,a.h,"ff9d22").rotation.y=-radians(a);
+          box(px+s*q.h*q.s,.409,pz-s*q.h*q.c,a.w,.04,.055,"ff9d22").rotation.y=-radians(a);
+        }
+        box(px+q.s*q.h,.426,pz+q.c*q.h,.48,.05,.12,"00716b").rotation.y=-radians(a);
+      }
     }
   }
   draftMeshes=merge();
@@ -3338,8 +3612,8 @@ function redraw(){
   const label=["画墙","留门","定科室","摆设备"];
   const action=(name,cmd,cls="",off=false)=>'<button class="'+cls+'" '+(off?'disabled ':'')+'onclick="'+cmd+'">'+name+'</button>';
   const namesOfKit=stage===3?kit(d.type):[];
-  const sub=stage===0&&!d.hall&&firstPlot()<0?"西翼已无连续 4 格空地":stage===0?measure().error||"已围合 · 设置入口时自动贴齐走廊":stage===1?"点走廊旁的绿色加号设置入口":
-    stage===2?"选择科室，再逐件配置必需设备":done<3?"点绿格或拖入设备 · 还需 "+(3-done)+" 件":!valid?"通道被挡住了，请给主设备正前方留出通路":
+  const sub=stage===0&&!d.hall&&firstPlot()<0?"西翼已无连续 4 格空地":stage===0?(brushMode&&!wallInk.length?"点或拖动地砖增减面积，至少 12 ㎡":measure().error||area(measure())+" ㎡ · 设置入口时贴齐走廊"):stage===1?"点走廊旁的绿色加号设置入口":
+    stage===2?"选择科室，再逐件配置必需设备":done<3?"点地面或拖入设备 · 还需 "+(3-done)+" 件":!valid?"通道被挡住了，请给主设备正前方留出通路":
     insufficient?"资金不足，请减少可选家具":"通道可达 · 拖动可调整，点设备可移除";
   let s='<header class="draftTop"><b>'+(remodel>=0?"调整布局":stage===3?names[d.type]:"空间设计")+'</b><span>¥'+g.money.toLocaleString()+'</span>'+
     action("×","planner.close()","exitPlan")+'</header>';
@@ -3348,6 +3622,7 @@ function redraw(){
   if(!stage){
     s+='<div class="toolrow">'+action("西翼","resetPlot(false);redraw()",!d.hall?"chosen":"")+
       action("大厅旁","resetPlot(true);redraw()",d.hall?"chosen":"",g.rooms[3]>=0)+
+      action(brushMode?"✓ 加减格":"加减格","brushMode=!brushMode;pointStart=null;planNote='';redraw()",brushMode?"chosen":"")+
       (savedPlan?action("继续建造","restoreDrawing(savedPlan);planUndo=[];redraw()","bare"):"")+'</div>';
     if(!d.hall)s+='<div class="plotstrip">'+action("‹","movePlot(-1)","",origin===0)+
       '<div title="西翼位置">'+Array.from({length:20},(_,k)=>'<i class="'+(!available({left:k,w:1})?"built ": "")+(k>=origin&&k<origin+8?"area":"")+'"></i>').join("")+'</div>'+
@@ -3356,8 +3631,9 @@ function redraw(){
   s+='<div id="architectHint" role="status">'+(planNote||sub)+'</div>';
   if(stage!==2){
     s+='<div class="toolrow minor">'+action("撤销","rewind()","",!planUndo.length&&!pointStart);
-    if(!stage)s+=action("清空","checkpoint();wallInk=[];pointStart=null;planNote=\'\';redraw()","",!wallInk.length)+'<small>'+(!measure().error?measure().w+' × '+measure().h:d.hall?'4 × 4 至 4 × 5':'4 × 4 至 8 × 6')+' 格</small>';
-    if(stage)s+='<small>'+w+' × '+h+' m</small>';
+    if(!stage)s+=action("清空","checkpoint();wallInk=[];pointStart=null;planNote=\'\';redraw()","",!wallInk.length)+'<small>'+(!measure().error?measure().w+' × '+measure().h:d.hall?'最大 4 × 5':'最大 8 × 6')+' 格</small>';
+    if(stage)s+='<small>'+area(d)+' ㎡</small>';
+    if(stage===3)s+=action(freePlace?"自由摆放":"网格吸附","freePlace=!freePlace;planNote='';redraw()",freePlace?"chosen":"");
     s+='</div>';
   }else{
     s+='<div class="departments">'+(d.hall?[0,1,2,3]:[8,9,10,11,4,5,6,7,0,1,2,3]).map(k=>
@@ -3366,6 +3642,7 @@ function redraw(){
   if(stage===3){
     s+='<div class="toolrow">'+action("必需 "+done+"/3","selectDevice(Math.max(0,draft.parts.findIndex(p=>!p)))",extras?"":"chosen")+
       action("家具","selectDevice(-1)",extras?"chosen":"")+action("移除","removeDevice()","warn",!fixtures(d).some(p=>p.id===pick))+'</div>';
+    s+='<div class="angles">'+action("↶ 90°","setAngle(turn-90)")+'<input aria-label="旋转角度" type="range" min="0" max="359" value="'+turn+'" oninput="previewAngle(this)" onpointercancel="redraw()" onchange="setAngle(+this.value)"><b>'+turn+'°</b>'+action("90° ↷","setAngle(turn+90)")+'</div>';
     s+='<div class="devices">'+(extras?fittings:namesOfKit).map((a,j)=>{
       const k=extras?-j-1:j;
       return '<button data-kit="'+k+'" class="'+(pick===k?'held':'')+'" onclick="if(!event.detail)selectDevice('+k+')">'+
@@ -3374,7 +3651,7 @@ function redraw(){
   }
   s+='</section><div class="draftBottom">'+(stage&&remodel<0?action("上一步","planBack()"):action("关闭","planner.close()"));
   if(stage<2)s+=action(stage?"选择科室":"设置入口","nextBuild()","go",stage?d.door<0:!!measure().error);
-  if(stage===2)s+='<small>'+w*h+' ㎡ · 含墙体及设备</small>'+(planUndo.at(-1)?.phaseBuild===3?action("恢复布局","rewind()"):"");
+  if(stage===2)s+='<small>'+area(d)+' ㎡ · 含墙体及设备</small>'+(planUndo.at(-1)?.phaseBuild===3?action("恢复布局","rewind()"):"");
   if(stage===3)s+=action((remodel>=0?"保存布局":done<3?"当前造价":"确认开诊")+"　"+(price<0?"返还 ":"")+"¥"+Math.abs(price).toLocaleString(),"construct()","go",!valid||insufficient||conflict);
   planner.innerHTML=s+'</div>';
   if(planner.open){
@@ -3402,7 +3679,7 @@ function construct(){
   if(i<0)i=g.rooms.length;
   if(i===3)g.annex=d;else g.wing[i]=d;
   g.rooms[i]=d.type;
-  if(remodel<0)g.levels[i]=1;
+  if(remodel<0){g.levels[i]=1;delete g.soil[i]}
   if(!save()){
     g=old;
     planNote="保存失败，未扣款。请检查存储空间或存档冲突";
@@ -3446,7 +3723,7 @@ function undoWest(i) {
   g.spent -= cost;
   g.rooms[i] = -1;
   g.levels[i] = 0;
-  delete g.wing[i];
+  delete g.soil[i];delete g.wing[i];rebuildWalls();
   delete centers[i];
   meshes[i].forEach((m) => m.dispose());
   staff[i].dispose();
@@ -3688,13 +3965,14 @@ function draw() {
       list
         .map((i) =>
           row(
-            names[g.rooms[i]] + " · " + (planned(i)||g.wing[i]).w * (planned(i)||g.wing[i]).h + " ㎡",
+            names[g.rooms[i]] + " · " + area(planned(i)||g.wing[i]) + " ㎡",
             act(planned(i)?"调整布局":"布置家具", "decorate(" + i + ")"),
           ),
         )
         .join("") +
       act("新建科室", "openPanel('建造')");
   }
+  if(mode==="环境卫生")v+=sanitationUI(row,act);
   if (mode === "人员") v += crewUI(row, act);
   if (mode === "排班") v += rosterUI(s, act, row);
   if (mode === "三日挑战") v += projectsUI(act);
@@ -3732,13 +4010,14 @@ function draw() {
   if (mode === "房间")
     v +=
       row(careStatus(s,queue(s).find(p=>p.task>0)),act("观察诊疗","observeRoom("+s+")")) +
+      row("洁净度 "+cleanScore(s),g.soil[s]?act("清扫 ¥75","cleanRoom("+s+")"):act("环境卫生","openPanel(&quot;环境卫生&quot;)")) +
       row("当前分配", queue(s).length + " 人") +
       row("当班员工", g.levels[s] + " 人") +
       row("单次收入", "¥" + serviceFee(r)) +
       row("累计服务 / 营收", (g.visits[s] || 0) + " 人次 · ¥" + (g.turnover[s] || 0)) +
       (s >= 4
         ? row(
-            "西翼 · " + g.wing[s].w * g.wing[s].h + " ㎡ · 效率 +" + bonus(g.wing[s]) + "%",
+            "西翼 · " + area(g.wing[s]) + " ㎡ · 效率 +" + bonus(g.wing[s]) + "%",
             g.used?.[s] ? "已投入运营" : act("撤销建造", "undoWest(" + s + ")"),
           )
         : "") +
@@ -3771,7 +4050,7 @@ function undo() {
   )
     return toast("已有患者预约，无法撤销");
   let n = (g.annex ? quote(g.annex)+fittingCost(g.annex.furniture) : prices[g.rooms[3]]) + refundStaff(3);
-  delete g.annex;
+  delete g.soil[3];delete g.annex;
   g.money += n;
   g.spent -= n;
   g.rooms[3] = -1;
@@ -4024,7 +4303,7 @@ function paint() {
     let { m, k, parent, w, h, d, col } = o;
     if (m.draftHidden || (parent && culled.has(parent)) || (!parent && stable && !m.dynamic) || m.isDisposed()) continue;
     let { x, y, z } = m.position,
-      rot = 0;
+      rot = m.rotation.y||0;
     if (parent) {
       let t = parent.parent || parent;
       rot = t.rotation.y;
@@ -4209,12 +4488,14 @@ function animateStaff(dt) {
     let active = queue(i).find((p) => p.task > 0);
     equipment(i, active);
     const position=planned(i)&&anchors(planned(i));
+    const facingPoint=position&&turnPoint(pivot(planned(i),0),position.x,position.z+1.6);
     const side = position && ![0,1,2,5].includes(g.rooms[i]) ?
-      Math.atan2(position.x-m.position.x,position.z+1.6-m.position.z) :
+      Math.atan2(facingPoint[0]-m.position.x,facingPoint[1]-m.position.z) :
       [6,7,9,10,11].includes(g.rooms[i]) ? -0.8 : 0;
     const phase=progressOf(i,active);
     const counter=i<=2 ? smooth(phase*6)*smooth((.8-phase)*5) : 0;
     m.rotation.y = active ? side + Math.sin(g.t + i)*(i<=2 ? .035 : .14) : Math.sin(g.t + i)*0.36;
+    if(position&&[0,1,2,5].includes(g.rooms[i]))m.rotation.y+=pivot(planned(i),0)?.angle||0;
     m.pose(false, active, false, dt,false,0,0,0, counter);
   });
 }
@@ -4267,6 +4548,7 @@ function tagAt(e) {
   return match;
 }
 function renderHospital() {
+  drawDirt();
   let dt = g.t - poseTime;
   poseTime = g.t;
   animateStaff(dt);
@@ -4322,7 +4604,7 @@ function frame() {
     stats[1].textContent = g.p.length;
     stats[2].textContent = Math.max(
       1,
-      4.3 +
+      4.3 - Math.max(0,80-hygiene())*.015 +
         Math.min(0.4, g.done * 0.01) +
         Math.min(0.3, Object.values(g.wing).reduce((n, d) => n + comfort(d.furniture), comfort(g.annex?.furniture)) * 0.025) -
         (g.lost / Math.max(1, g.count + g.lost)) * 3,
@@ -4337,11 +4619,11 @@ function frame() {
       String(mins % 60).padStart(2, "0");
     nodes.forEach((el, i) => {
       let r = g.rooms[i];
-      el.textContent = r < 0 ? "＋ 扩建" : names[r] + " · " + queue(i).length;
-      el.style.background = r < 0 ? "#008e83" : "";
+      el.textContent = r < 0 ? "＋ 扩建" : names[r] + (cleanScore(i)<55?" · 待清扫":" · "+queue(i).length);
+      el.style.background = r < 0 ? "#008e83" : cleanScore(i)<55?"#9b471e":"";
     });
     if (
-      (mode === "三日挑战" || mode === "候诊调度" || mode === "就诊详情" || mode === "目标" || mode === "房间" || mode === "患者" || mode === "运营") &&
+      (mode === "环境卫生" || mode === "三日挑战" || mode === "候诊调度" || mode === "就诊详情" || mode === "目标" || mode === "房间" || mode === "患者" || mode === "运营") &&
       !panelHold && now >= resumeListAt && !panel.matches(":active")
     ) {
       let st = panel.scrollTop;

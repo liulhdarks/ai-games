@@ -701,6 +701,24 @@
       #architect .draftBody {padding-inline:8px}
       #architect button {min-height:36px;font-size:13px;padding-inline:6px}
     }
+    #panel meter{display:block;width:105px;height:14px;margin:3px 0}
+    #architect .angles{display:flex;align-items:center;gap:6px;margin-bottom:4px}
+    .angles input{accent-color:#008477;min-width:0;flex:1;touch-action:none}
+    .angles b{width:36px;text-align:center}
+    #architect .angles button{font-size:13px;min-height:36px;padding:2px 6px}
+    #architect .devices:has(button:nth-child(7)){grid-template-columns:repeat(4,1fr)}
+    #architect .devices:has(button:nth-child(7)) button{padding:3px 0;line-height:16px}
+    #architect .devices:has(button:nth-child(7)) small{font-size:10px}
+    @media(max-aspect-ratio: 6/5){
+      #architect:not([hidden]){display:flex;flex-direction:column;max-height:52dvh}
+      #architect .draftBody{overflow:auto;flex:1 1 auto}
+      #architect .draftBottom{flex-shrink:0}
+      #architect .toolrow button{padding-inline:4px}
+      #architect:has(.devices) .steps12{display:none}
+      #architect:has(.devices) .toolrow{margin:2px 0}
+      #architect:has(.devices) button{min-height:36px}
+      #architect:has(.devices) .draftBottom button{min-height:42px}
+    }
   </style>
   <canvas id="c"></canvas>
   <div id="tags"></div>
@@ -724,5 +742,5 @@
   <section id="panel"></section>
   <div id="msg">正在布置松林院区…</div>
   <script src="babylon.js"></script>
-  <script src="game.js?v=13-onsite"></script>
+  <script src="game.js?v=14-floor"></script>
 </html>

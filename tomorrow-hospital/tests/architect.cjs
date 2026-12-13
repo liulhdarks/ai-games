@@ -49,6 +49,74 @@ function run(soft,checks){
     .replace('else eng.runRenderLoop(frame)','else frame()');
   eval(script+'\n'+checks);
 }
+// Exercise the V14 building tools on the same portable state in both renderers.
+for(const soft of [true,false]){
+  data.clear();
+  run(soft,`
+    speed=0;g.p=[];g.arrival=99999;
+    c.closest=()=>null;
+    function point(x,y){
+      const {left,back}=plotFrame();
+      const q=V.Project(new V(left-x,.38,back+y),B.Matrix.IdentityReadOnly,
+        cam.getViewMatrix().multiply(cam.getProjectionMatrix()),new B.Viewport(0,0,innerWidth,innerHeight));
+      return {clientX:q.x,clientY:q.y,pointerId:1,target:c,preventDefault(){}};
+    }
+    launchPlan();
+    wallInk=stroke([],[0,0],[6,6]);brushMode=true;
+    for(const x of [.5,1.5])for(const y of [.5,1.5]){
+      const e=point(x,y);c.onpointerdown(e);c.onpointerup(e);
+    }
+    assert.equal(area(measure()),32);
+    rewind();assert.equal(area(measure()),33);
+    const e=point(1.5,1.5);c.onpointerdown(e);c.onpointerup(e);
+    assert.deepEqual(measure().rows,[60,60,63,63,63,63]);
+    assert(!coherent({w:5,h:5,rows:[7,7,7,24,24]}));
+    nextBuild();placeDoor(2);nextBuild();chooseKit(4);
+    freePlace=true;setAngle(19);
+    assert(!proposed(0,0,0));
+    layDevice(positionAt([3.95,2.1],0),0);
+    assert.equal(draft.parts[0].angle,19);
+    layDevice(proposed(0,2,1),1);layDevice(proposed(5,5,2),2);
+    selectDevice(-7);setAngle(28);layDevice(positionAt([1.15,5.15],-7),-7);
+    assert.equal(draft.furniture[0].angle,28);
+    assert(validLayout(draft));assert.equal(costOf(draft),prices[4]+16*90+320);
+    assert(accessPath(draft).every(([x,y])=>tile(draft,x,y)));
+    const invalid=structuredClone(draft);invalid.parts[0].angle=360;assert(!validLayout(invalid));
+    const emptyCorner=structuredClone(draft);emptyCorner.parts[2]={x:0,y:0};assert(!validLayout(emptyCorner));
+    stamp=-1000;construct();frame();assert(!planner.open);
+    const firstEdges=builtEdges.size;
+    assert.equal(firstEdges,perimeter(planned(4)).length-1);
+    const p={x:doorX(4),z:-1.7,task:1,duration:2,slot:4,rot:Math.PI};
+    const m=human('426cb5',32);m.position.set(p.x,.36,p.z);
+    equipment(4,p);attend(m,p,.5);
+    assert(Math.hypot(m.position.x-motors[4].bed.position.x,m.position.z-motors[4].bed.position.z)<.001);
+    m.dispose();
+    launchPlan();wallInk=stroke([],[0,0],[4,4]);nextBuild();placeDoor(1);nextBuild();chooseKit(9);
+    layDevice(proposed(2,0,0),0);layDevice(proposed(0,0,1),1);layDevice(proposed(0,3,2),2);
+    stamp=-1000;construct();
+    assert.equal(builtEdges.size,firstEdges+15-4);
+    undoWest(5);assert.equal(builtEdges.size,firstEdges);
+    collectWaste(4);assert.equal(cleanScore(4),98);
+    const balance=g.money;
+    g.soil[4]=60;g.soil[0]=35;frame();assert(dirtMeshes.length);
+    contractCleaning();inspectWard();assert.equal(cleanScore(4),100);
+    assert.equal(cleanScore(0),65);cleanRoom(0);assert.equal(g.money,balance-170);
+    assert.equal(g.cleanSpend,170);frame();assert(!dirtMeshes.length);
+    assert(save());assert(readBackup(portableBackup()));
+    const bad=structuredClone(g);bad.soil[0]=-1;assert(!decode(JSON.stringify(bad)));
+    const visitor={id:g.count++,x:-1,z:.1,plan:[-1,4,-2],stage:1,slot:-1,task:0,wait:0,path:[]};
+    g.p.push(visitor);next(visitor);
+    for(let n=0;n<1600&&g.p.length;n++)tick(.05);
+    assert.equal(g.visits[4],1);assert.equal(g.p.length,0);assert(save());
+  `);
+  run(soft,`
+    assert.equal(planned(4).parts[0].angle,19);
+    assert.equal(planned(4).furniture[0].angle,28);
+    assert.equal(area(planned(4)),32);assert(g.patrol);frame();
+    console.log(soft?"Canvas":"NullEngine","L-shape, rotated CT treatment, shared walls, cleaning and reload passed");
+  `);
+}
+
 const checks=`
 speed=0;
 g.p=[];g.arrival=10000;

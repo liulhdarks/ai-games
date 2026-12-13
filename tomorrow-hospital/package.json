@@ -1,6 +1,6 @@
 {
   "name": "tomorrow-hospital",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "private": true,
   "description": "明日医疗中心 · Touch-first 3D hospital simulation",
   "engines": {
