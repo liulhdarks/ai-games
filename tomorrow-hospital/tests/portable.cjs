@@ -93,7 +93,7 @@ for(let j=0;j<4;j++){
   showVault();previewBackup(base);applySlot();vault.onclose();
   assert.equal(speed,0);assert.equal(data.get(key),readBackup(base));
   assert.equal(data.get(slotKey(0)),westRaw);
-  assert.equal(tags.length,5);assert.equal(Object.keys(motors).length,0);
+  assert.equal(tags.length,7);assert.equal(Object.keys(motors).length,0);
   assert.equal(cast.size,5+g.p.length);
   showVault();
   if(j%2)confirmSlot(0,true);else previewBackup(westFile);
@@ -102,7 +102,7 @@ for(let j=0;j<4;j++){
   assert.equal(data.get(key),westRaw);
   assert.equal(JSON.stringify(g),westRaw);
   assert.equal(cast.size,7+savedCount);
-  assert.equal(tags.length,7);assert(motors[4].bed && motors[5].probe);
+  assert.equal(tags.length,9);assert(motors[4].bed && motors[5].probe);
   assert.equal(data.get(slotKey(2)),manual);
 }
 showVault();

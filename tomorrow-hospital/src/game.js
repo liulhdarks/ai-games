@@ -147,7 +147,7 @@ function finish(m,kind){
       a.disableLighting=true;a.emissiveColor=new B.Color3(.045,.095,.14);
     }
     if(kind==="monitor"||kind==="sonar"){
-      a.disableLighting=true;a.emissiveColor=B.Color3.White();a.emissiveTexture=map.texture||null;a.diffuseTexture=null;
+      a.disableLighting=true;a.diffuseColor=a.specularColor=B.Color3.Black();a.emissiveColor=map.texture?B.Color3.White():new B.Color3(.04,.17,.23);a.emissiveTexture=map.texture||null;a.diffuseTexture=null;
     }
     a.backFaceCulling=false;a.freeze();finishes.set(key,a);
   }
@@ -195,8 +195,8 @@ function contact(x,z,w,d){
   m.isPickable=false;
 }
 function monitor(x,y,z,w,h,kind="monitor"){
-  sculpt("casing","steel",x,y,z,w,h,.105,"254056");
-  surface(kind,x,y,z+.058,w*.88,h*.79,.016,"ffffff");
+  sculpt("casing","steel",x,y,z,w,h,.105,"254056").screenPart=true;
+  for(const side of [-1,1])surface(kind,x,y,z+side*.065,w*.88,h*.79,.019,"0d2334");
   orb(x-w*.34,y-h*.45,z+.056,.035,.021,.016,"54efbd");
 }
 
@@ -344,7 +344,7 @@ for (let i = 0; i < 6; i++)
   );
 function garden() {
   for (let j = 0; j < 14; j++) {
-    let x = -11 - j * 1.4;
+    let x = -11 - j * 1.4; if(x>-16.7)continue;
     box(x, 0.05, 3.93, 1.35, 0.09, 1.21, "dfe4d8");
     for (let sign of [-1, 1]) {
       let z = 3.94 + sign * 1.39;
@@ -356,7 +356,7 @@ function garden() {
       }
     }
   }
-  for (let x of [-12.4, -19.4, -26.4]) {
+  for (let x of [-19.4, -26.4]) {
     for (let y of [2.5, 5.4]) {
       for (let j of [-1, 1]) box(x + j * 0.51, 0.25, y, 0.09, 0.5, 0.59, ink);
       for (let j of [-1, 0, 1]) box(x, 0.51, y + j * 0.19, 1.42, 0.09, 0.16, wood);
@@ -430,9 +430,12 @@ function chair(x, z, col = blue, f = 1) {
   if(f<0)back.rotation.y=Math.PI;
 }
 function keyboard(x,z){
+  const start=batch.length;
+  z-=.55;
   sculpt("tray","polymer",x,1.401,z+.273,.64,.052,.204,"e5ebee");
   for(let j=0;j<3;j++)box(x,1.432,z+.211+j*.06,.55,.008,.032,"728999");
   orb(x-.433,1.41,z+.29,.116,.07,.164,"dce7e9");
+  for(const m of batch.slice(start))m.deskTop=true;
 }
 function desk(x, z, col) {
   contact(x,z,2.92,1.46);
@@ -441,8 +444,8 @@ function desk(x, z, col) {
   box(x, 0.53, z + 0.45, 2.04, 0.07, 0.024, ink);
   sculpt("casing","polymer",x,.81,z,2.05,.95,.86,col);
   sculpt("tray","oak",x, 1.31, z, 2.16, 0.11, 0.96, wood);
-  box(x, 1.5, z, 0.12, 0.35, 0.12, ink);
-  monitor(x,1.78,z,.8,.49);
+  box(x-.18, 1.5, z, 0.12, 0.35, 0.12, ink);
+  monitor(x-.18,1.78,z,.84,.53);
   keyboard(x,z);
   tube(x - 0.8, 1.48, z, 0.218, 0.27, 0.218, white);
   orb(x - 0.8, 1.62, z, 0.18, 0.033, 0.18, "78482d");
@@ -663,6 +666,7 @@ function decode(raw) {
         ![0,1,2].every(i=>v.rooms[i]===i) ||
         !Array.isArray(v.p) || !between(v.today??0,0,3) || !between(v.tomorrow??0,0,3) ||
         !Array.isArray(v.records??[]) || ![v.wing,v.roster,v.visits,v.turnover,v.used,v.base].every(o=>o==null || (typeof o==="object"&&!Array.isArray(o)))) return null;
+    if(!validCrew(v))return null;
     if((v.patrol!==undefined&&typeof v.patrol!=="boolean")||
        !between(v.cleanSpend??0,0,1e10)||
        (v.soil!==undefined&&(!v.soil||typeof v.soil!=="object"||Array.isArray(v.soil)||
@@ -725,6 +729,7 @@ let g = recover() || {
   lost: 0,
 };
 function defaults(g) {
+  g.crew ??= centers.slice(0,3).map((x,k)=>clinician(k,0,x-.15,-4.43));
   g.soil ??= {};g.cleanSpend ??= 0;g.patrol ??= false;
   g.wing ??= {};
   g.visits ??= {};
@@ -764,7 +769,7 @@ names.push("心内科", "眼科", "超声科", "耳鼻喉科");
 colors.push("e47573", "9681c3", "35b6aa", "e7a149");
 prices.push(5300, 4400, 6100, 4800);
 const fees = [180, 260, 120, 550, 680, 300, 420, 360, 520, 330, 480, 390],
-  times = [5.5, 5, 3, 10, 8, 6, 7, 8, 7, 5, 6, 6];
+  times = [3.8, 3.9, 2.1, 10, 8, 6, 7, 8, 7, 5, 6, 6];
 
 const doorX = i => i===3 && g.annex ? cellX(g.annex,g.annex.door) : i<4 ? centers[i] : cellX(g.wing[i],g.wing[i].door);
 function cross(x, y, z, col, s) {
@@ -1300,7 +1305,7 @@ function manualStation(i,d){
   const r=d.type,col=colors[r],{x,z,sx,sz,cx,cz,back}=anchors(d);
   const seated=[0,1,2,5].includes(r);
   if(d.parts[0]){
-  if(seated)clinicalDesk(x,z+1.45,col);
+  if(seated){clinicalDesk(x,z+1.45,col);chair(x,z+.61,"246579")}
   else if(r===3)bed(x,z+1.48);
   else specialtyStation(i,r,col,x+.91,back,x,sx,true);
   }
@@ -1590,6 +1595,7 @@ function room(i) {
     } else {
       desk(x - 0.45, -3.64, col);
       installTray(i,x+.185,-3.64);
+      chair(x-.15,-4.43,"246579");
       if (r === 0) {
         bed(x + 1.48, -3.7);
         chair(x - 1.5, -2.1, col, -1);
@@ -1958,6 +1964,126 @@ function human(col, n, doctor = false) {
   });
   return root;
 }
+// The first three clinicians share the permanent front-clinic rigs.
+function clinician(k,role,x,z){
+  return {role,x,z,yaw:0,to:k<3?k:-1,path:[],hold:0,food:22+k*8,wc: k===1?90:48+k*6};
+}
+function validCrew(v){
+  const a=v.crew;
+  return a===undefined || (Array.isArray(a)&&between(a.length,3,9)&&a.every((m,k)=>
+    m&&between(m.role,0,k<3?0:1)&&between(m.to,-3,v.rooms.length-1)&&
+    (m.to<0||v.rooms[m.to]>=0)&&(k>=3||m.to===k||m.to<=-2)&&
+    [m.food,m.wc,m.hold,m.yaw,m.x,m.z].every(n=>Number.isFinite(n)&&Math.abs(n)<500)&&
+    Array.isArray(m.path)&&m.path.length<=32&&m.path.every(p=>Array.isArray(p)&&p.length===2&&p.every(n=>Number.isFinite(n)&&Math.abs(n)<40))));
+}
+const relief=[],jobs=["医生","护士"],signing=[1800,900],salary=[720,390];
+function hireMobile(role){
+  const k=g.crew.length;
+  if(k>=9||!between(role,0,1)||!pay(signing[role]))return;
+  g.crew.push(clinician(k,role,-1.75,5.9));
+  g.crew[k].path=[[-1.75,.1]];
+  sceneDirty=true;save();draw();toast(jobs[role]+fullName(71+k)+" 已到院");
+}
+function present(m,i){return m.to===i&&!m.path.length}
+function doctorOnDuty(i){
+  return i>=3||present(g.crew[i],i)||team(i).some(a=>a.type!==2&&(!a.shift||a.shift===period()))||g.crew.some((m,k)=>k>=3&&!m.role&&present(m,i));
+}
+function staffRoute(k,i){
+  if(i===-1)return [[-4+(k-3)*1.21,1.62]];
+  if(i<0){
+    const x=i===-2?-11.76:-14.61;
+    return [[-9.94,.04],[-9.94,2.24],[x,2.24],[x,4.16]];
+  }
+  const x=doorX(i);
+  if(k<3)return [[x,-.39],[x,-1.84],[x-.87,-2.69],[x-1.92,-2.84],[x-1.92,-4.55],[x-.15,-4.43]];
+  return [[x,-.39],[x+(g.crew[k].role?-.34:.34),-1.71]];
+}
+function sendCrew(m,k,to){
+  const out=staffRoute(k,m.to).reverse().slice(1);
+  if(m.to===-1)out.push([m.x,.06]);
+  const into=staffRoute(k,to);
+  if(to===-1)into.unshift([into[0][0],.06]);
+  m.path=out.concat(into);m.to=to;m.hold=to===-2?6:to===-3?4:3;
+}
+function rounds(dt){
+  for(const [k,m] of g.crew.entries()){
+    m.food=Math.min(120,m.food+dt*.42);
+    m.wc=Math.min(120,m.wc+dt*.52);
+    if(m.path.length){
+      const [x,z]=m.path[0],dx=x-m.x,dz=z-m.z,d=Math.hypot(dx,dz);
+      if(d>.001)m.yaw=Math.atan2(dx,dz);
+      const f=Math.min(1,dt*2.65/(d||1));
+      m.x+=dx*f;m.z+=dz*f;
+      if(d<=dt*2.65)m.path.shift();
+      continue;
+    }
+    if(m.hold>0){m.hold-=dt;if(m.to<0)continue}
+    if(m.to< -1){
+      if(m.to===-2)m.food=0;else m.wc=0;
+      sendCrew(m,k,k<3?k:-1);continue;
+    }
+    const busy=m.to>=0&&g.p.some(p=>p.slot===m.to&&p.task>0);
+    const need=m.wc>=m.food?-3:-2;
+    if(Math.max(m.wc,m.food)>=100&&!busy&&!g.crew.some(a=>a.to===need)){
+      sendCrew(m,k,need);continue;
+    }
+    if(k<3||busy||m.hold>0)continue;
+    let best=-1,score=0;
+    g.rooms.forEach((r,i)=>{
+      if(r<0||g.crew.some((a,j)=>j>=3&&a!==m&&a.to===i&&a.role===m.role))return;
+      const count=queue(i).length;
+      if(!count)return;
+      const cover=!m.role&&i<3&&!present(g.crew[i],i);
+      const weight=(cover?50:0)+count+(i===m.to?1.5:0)-Math.abs(doorX(i)-m.x)*.018;
+      if(weight>score){score=weight;best=i}
+    });
+    if(best===-1&&m.to===-1&&m.z<1){m.path=[[-4+(k-3)*1.21,.1],...staffRoute(k,-1)];continue}
+    if(best!==m.to)sendCrew(m,k,best);else m.hold=.6;
+  }
+}
+function crewStatus(m){
+  const destination=m.to>=0?names[g.rooms[m.to]]:["待命区","员工餐厅","洗手间"][-1-m.to];
+  return m.path.length?"前往"+destination:m.to===-2?"用餐中":m.to===-3?"如厕中":m.to===-1?"待命":destination+" · "+(queue(m.to).length?"接诊":"值班");
+}
+function mobileUI(row,act){
+  return row("机动招聘 · "+(g.crew.length-3)+"/6",act("员工区","focusLounge()"))+
+    (g.crew.length>=9?"":jobs.map((job,r)=>row(job+"<small>日薪 ¥"+salary[r]+(r?" · 协助诊疗":" · 可独立替班")+"</small>",act("招聘"+job+" ¥"+signing[r],"hireMobile("+r+")"))).join(""))+
+    "<p>机动医护按候诊人数跨科支援。前三间诊室的主班会轮休，护士需配合医生接诊。</p>"+
+    g.crew.map((m,k)=>row((k<3?"主班":"机动")+jobs[m.role]+" "+fullName(71+k)+" · "+crewStatus(m)+
+      "<small>饥饿 "+Math.floor(Math.min(100,m.food))+"%　如厕 "+Math.floor(Math.min(100,m.wc))+"%</small>",act("跟随","release();follow("+(-100-k)+")"))).join("");
+}
+function focusLounge(){
+  release();closePanel();tx=-12.6;tz=3.65;az=.22;scale=.46;view();
+}
+function poseCrew(m,k,dt){
+  const actor=k<3?staff[k]:(relief[k]??=human(m.role?"259eaf":white,19+k,true));
+  actor.position.set(m.x,.38,m.z);
+  const walking=!!m.path.length,eating=!walking&&m.to===-2;
+  actor.rotation.y=walking?m.yaw:m.to>=0?Math.PI:0;
+  actor.pose(walking,eating||(!walking&&m.to>=0&&queue(m.to).length),false,dt,eating);
+}
+function staffLounge(){
+  box(-12.8,.08,4,6.5,.46,5,"97abb3");
+  for(let j=0;j<6;j++)for(let l=0;l<5;l++)surface("stone",-10.1-j,.31,2+l,.99,.04,.99,j<4?"f9e6c8":"c0dfed");
+  wall(-15.92,4,.12,4.94,blue,1.25);
+  wall(-13.37,4.83,.13,3.25,mint,1.52);
+  wall(-15.5,3.2,.83,.12,blue,1.5);
+  wall(-14.61,6.35,2.56,.12,blue,.7);
+  sculpt("casing","glaze",-14.61,.93,5.66,.77,1.13,.32,white);
+  orb(-14.61,.67,5.19,.83,.58,1.08,white);
+  orb(-14.61,.94,5.17,.56,.06,.72,"78b4c7");
+  chair(-11.76,4.16,mint);
+  tube(-11.76,.83,5.02,.21,.95,.21,ink);
+  sculpt("tray","oak",-11.76,1.27,5.02,1.84,.15,.91,wood);
+  const meals=batch.length;
+  tube(-11.76,1.37,4.9,.59,.043,.59,white);
+  for(const j of [-1,0,1])orb(-11.76+j*.14,1.43,4.9,.2,.15,.24,["6bb758","ffc45b","ed7458"][j+1]);
+  tube(-11.22,1.49,5,.23,.31,.23,mint);
+  for(const m of batch.slice(meals))m.deskTop=true;
+  plant(-10.18,5.87);
+  merge();tag("员工餐厅",-11.76,2,5.34);tag("洗手间",-14.61,2,5.34);
+}
+
 centers.forEach((_, i) => room(i));
 const receptionists = [-1, 1].map((i) => {
   let m = human(mint, i + 4, true);
@@ -1965,7 +2091,7 @@ const receptionists = [-1, 1].map((i) => {
   return m;
 });
 tag("挂号接待", 0, 2.2, 3.6);
-wingBase();
+wingBase();staffLounge();
 let people = new Map();
 const seats = [];
 for (let j of [1, -1]) for (let z of [3.1, 4.8]) for (let x of [3.7, 4.65, 5.6]) seats.push({ x: x * j, z });
@@ -2137,8 +2263,9 @@ function period() {
   return g.t % 240 < 120 ? 1 : 2;
 }
 function power(i) {
+  if(!doctorOnDuty(i))return 0;
   return (
-    1 +
+    (i<3&&!present(g.crew[i],i)?0:1) + g.crew.reduce((sum,m,k)=>sum+(k>=3&&present(m,i)?(m.role ? .52 : 1):0),0) +
     team(i).reduce(
       (n, a) => n + (a.shift === 0 ? 1 : a.shift === period() ? 1.7 : 0) * candidates[a.type][4],
       0,
@@ -2149,7 +2276,7 @@ function wage(i) {
   return 550 + team(i).reduce((s, a) => s + candidates[a.type][3], 0);
 }
 function payroll() {
-  return g.rooms.reduce((sum, r, i) => sum + (r >= 0 ? wage(i) : 0), 0);
+  return g.rooms.reduce((sum, r, i) => sum + (r >= 0 ? wage(i) : 0), 0)+g.crew.slice(3).reduce((s,m)=>s+salary[m.role],0);
 }
 function refundStaff(i) {
   let cost = team(i).reduce((s, a) => s + candidates[a.type][2], 0);
@@ -2526,7 +2653,7 @@ function goalUI(act, row) {
 }
 function crewUI(row, act) {
   return (
-    "<p>每间科室配一位主班医生。招聘支援人员后，可选择全天协作或集中支援高峰。</p>" +
+    mobileUI(row,act)+"<p>每间科室配一位主班医生。招聘支援人员后，可选择全天协作或集中支援高峰。</p>" +
     row((period() === 1 ? "上午班" : "下午班") + " · 日薪总额", "¥" + payroll()) +
     g.rooms
       .map((r, i) =>
@@ -2537,7 +2664,7 @@ function crewUI(row, act) {
                 names[r] +
                 " · " +
                 g.levels[i] +
-                " 人<small>队列 " +
+                " 人 · 机动 " + g.crew.slice(3).filter(m=>present(m,i)).length+"<small>队列 " +
                 queue(i).length +
                 " 人 · 产能 ×" +
                 power(i).toFixed(2) +
@@ -2551,7 +2678,7 @@ function crewUI(row, act) {
 function rosterUI(i, act, row) {
   return (
     row(names[g.rooms[i]], "日薪 ¥" + wage(i)) +
-    "<p>主班全日接诊。支援可选全天、上午（8–14 时）或下午（14–20 时）。集中班次效率为全天的 1.7 倍，其他时段仅交接。</p>" +
+    "<p>主班轮休时，在岗的骨干和资深医师可替班。支援可选全天、上午（8–14 时）或下午（14–20 时）。集中班次效率为全天的 1.7 倍，其他时段仅交接。</p>" +
     team(i)
       .map(
         (a, j) =>
@@ -2723,6 +2850,7 @@ function ahead(p) {
   return q;
 }
 function tick(dt) {
+  rounds(dt);
   if(Math.floor((g.t+dt)/10)!==Math.floor(g.t/10))inspectWard();
   g.t += dt;
   if (g.t >= (g.arrival ?? 0)) {
@@ -2800,6 +2928,7 @@ function tick(dt) {
     if (p.walk) continue;
     p.rot = Math.PI;
     if (q) continue;
+    if(i>=0&&!doctorOnDuty(i)){p.wait+=dt;continue}
     if (i >= 0 && p.task === 0) {
       g.base.wait += p.wait;
       g.base.number++;
@@ -3191,6 +3320,7 @@ function swapHospital(state) {
   }
   tags=tags.filter(t=>!nodes.slice(4).includes(t.el));
   centers.length=staff.length=meshes.length=nodes.length=4;
+  for(const m of relief)m?.dispose();relief.length=0;
   g=defaults(state);rebuildWalls();
   g.seq ??= Math.max(1,...g.p.map(p=>p.order||0));
   if (g.day==null && g.t>=240) g.day=Math.floor(g.t/240);
@@ -3549,7 +3679,7 @@ function refitPlan(i){
   beginDesign();
 }
 function busyPlan(i){
-  return queue(i).length||g.p.some(p=>p.z<-1.1&&Math.abs(p.x-centers[i])<planned(i).w/2);
+  return g.crew.some(m=>m.to===i)||queue(i).length||g.p.some(p=>p.z<-1.1&&Math.abs(p.x-centers[i])<planned(i).w/2);
 }
 function planState(){return structuredClone({draft,wallInk,origin,phaseBuild,pick,extras,turn,brushMode,freePlace,wallTool})}
 function restoreDrawing(s){
@@ -4011,6 +4141,7 @@ function focusWing(x = -19.8) {
   closePanel();
 }
 function undoWest(i) {
+  if(g.crew.some(m=>m.to===i))return toast("请等待机动人员离开");
   let d = g.wing[i];
   if (
     !d ||
@@ -4082,6 +4213,7 @@ function seatName(n) {
 }
 function patientStatus(p) {
   if (p.slot === -2) return "离院中";
+  if(p.slot>=0&&!doctorOnDuty(p.slot)&&!p.walk&&!ahead(p))return "等待医生";
   if (p.task > 0) return "接诊中";
   if (p.rise > 0) return "叫号起身";
   if (p.sitting) return "就座候诊";
@@ -4154,6 +4286,7 @@ const careSteps = [
 ];
 let watching = null;
 function careStatus(i,p) {
+  if(i>=0&&!doctorOnDuty(i))return "等待医生";
   if (!p) return queue(i).length ? "等待入室" : "待诊";
   const f = progressOf(i,p);
   if(i>=0 && i<3 && f>.47 && f<.88)return ["核对病历","核对样本","发放药品"][i]+" "+Math.floor(f*100)+"%";
@@ -4208,6 +4341,13 @@ function track() {
     return;
   }
   if (tracking === null) return;
+  if(tracking<=-100){
+    const k=-100-tracking,m=g.crew[k];
+    if(!m)return release();
+    tx=m.x;tz=m.z;view();
+    pin.textContent=jobs[m.role]+fullName(71+k)+" · "+crewStatus(m)+"　×";
+    pin.ariaLabel="结束跟随";return;
+  }
   let p = g.p.find((a) => a.id === tracking);
   if (!p) {
     release();
@@ -4346,6 +4486,7 @@ function hire(i) {
   recruit(i, 0);
 }
 function undo() {
+  if(g.crew.some(m=>m.to===3))return toast("请等待机动人员离开");
   if (
     g.used?.[3] ||
     queue(3).length ||
@@ -4432,6 +4573,7 @@ c.onpointerup = (e) => {
   if (!tap) return;
   const label = tagAt(e);
   if (label) {
+    if(["员工餐厅","洗手间"].includes(label.textContent))return openPanel("人员");
     const i = nodes.indexOf(label);
     return openPanel(i < 0 ? "患者" : g.rooms[i] < 0 ? "建造" : "房间", i);
   }
@@ -4645,6 +4787,8 @@ function paint() {
     if (m.overhead) depth = l + 2.1;
     if (m.backPanel) depth=l+.08;
     if(m.gripLayer)depth=200+m.gripLayer;
+    if(m.deskTop)depth=l+1.08+(y-1.37)*2;
+    if(m.screenPart||m.finish==="monitor"||m.finish==="sonar")depth=l+1.23;
     if(m.labPart)depth=l+1.52+y*.24;
     if (m.ctSupport) depth=l-.52;
     if (m.trayOffset!=null) depth=l+1.13+2*(y-1.4);
@@ -4817,7 +4961,7 @@ function drawSorted(ctx, list) {
         const top=pts[0][2]===1;
         const front=pts[0][1]===pts[1][1]&&pts[1][1]===pts[2][1];
         const image=surfaceMap(finish).canvas;
-        if(image&&((display&&front&&co>0)||(!display&&(top||front)))){
+        if(image&&((display&&front)||(!display&&(top||front)))){
           ctx.save();ctx.clip();
           ctx.translate(px,py);
           if(top)ctx.transform(co,-si*Y,si,co*Y,0,-h*X);
@@ -4862,6 +5006,8 @@ function animateStaff(dt) {
     if (!m) return;
     let active = queue(i).find((p) => p.task > 0);
     equipment(i, active);
+    if(i<3&&!present(g.crew[i],i)){poseCrew(g.crew[i],i,dt);return}
+    if(i<3)m.position.set(centers[i]-.15,.38,-4.43);
     const position=planned(i)&&anchors(planned(i));
     const facingPoint=position&&turnPoint(pivot(planned(i),0),position.x,position.z+1.6);
     const side = position && ![0,1,2,5].includes(g.rooms[i]) ?
@@ -4871,8 +5017,9 @@ function animateStaff(dt) {
     const counter=i<=2 ? smooth(phase*6)*smooth((.8-phase)*5) : 0;
     m.rotation.y = active ? side + Math.sin(g.t + i)*(i<=2 ? .035 : .14) : Math.sin(g.t + i)*0.36;
     if(position&&[0,1,2,5].includes(g.rooms[i]))m.rotation.y+=pivot(planned(i),0)?.angle||0;
-    m.pose(false, active, false, dt,false,0,0,0, counter);
+    m.pose(false, active, false, dt,(i<3||!!position&&[0,1,2,5].includes(g.rooms[i]))&&!counter,0,0,0, counter);
   });
+  for(let k=3;k<g.crew.length;k++)poseCrew(g.crew[k],k,dt);
 }
 // Resolve labels in screen space, independently of the camera rotation.
 // Keep the front row close to its doors and lift labels behind it.
@@ -4994,11 +5141,11 @@ function frame() {
       String(mins % 60).padStart(2, "0");
     nodes.forEach((el, i) => {
       let r = g.rooms[i];
-      el.textContent = r < 0 ? "＋ 扩建" : names[r] + (cleanScore(i)<55?" · 待清扫":" · "+queue(i).length);
+      el.textContent = r < 0 ? "＋ 扩建" : names[r] + (!doctorOnDuty(i)?" · 等医生":cleanScore(i)<55?" · 待清扫":" · "+queue(i).length);
       el.style.background = r < 0 ? "#008e83" : cleanScore(i)<55?"#9b471e":"";
     });
     if (
-      (mode === "环境卫生" || mode === "三日挑战" || mode === "候诊调度" || mode === "就诊详情" || mode === "目标" || mode === "房间" || mode === "患者" || mode === "运营") &&
+      (mode === "人员" || mode === "环境卫生" || mode === "三日挑战" || mode === "候诊调度" || mode === "就诊详情" || mode === "目标" || mode === "房间" || mode === "患者" || mode === "运营") &&
       !panelHold && now >= resumeListAt && !panel.matches(":active")
     ) {
       let st = panel.scrollTop;

@@ -338,4 +338,59 @@ const done=g.done;
 for(let i=0;i<800;i++)tick(.05);
 assert(g.done>done);
 `);
+
+// Demand dispatch, role gating, continuity and return from both facilities.
+for(const soft of [true,false]){
+  data.clear();
+  run(soft,`
+    g.p=[];g.arrival=10000;speed=0;
+    for(const m of g.crew)m.food=m.wc=0;
+    const lead=g.crew[0],balance=g.money,wages=payroll();
+    lead.food=101;
+    rounds(.05);
+    assert.equal(lead.to,-2);
+    assert(!doctorOnDuty(0));
+    hireMobile(1);
+    assert.equal(payroll(),wages+390);
+    add();
+    const guest=g.p[0];
+    Object.assign(guest,{x:centers[0],z:-2.44,slot:0,stage:1,order:++g.seq});
+    for(let n=0;n<170;n++)tick(.05);
+    assert(present(g.crew[3],0));
+    assert.equal(guest.task,0);
+    assert.equal(power(0),0);
+    hireMobile(0);
+    g.crew[4].wc=0;
+    assert.equal(payroll(),wages+1110);
+    assert.equal(g.money,balance-2700);
+    let servedByRelief=false;
+    for(let n=0;n<280;n++){
+      tick(.05);
+      if(guest.slot===0&&guest.task>0&&!present(lead,0)){
+        assert(present(g.crew[4],0));servedByRelief=true;
+      }
+    }
+    assert(servedByRelief);
+    assert(lead.food<15);
+    assert(portableState(JSON.stringify(g)));
+    const bad=JSON.parse(JSON.stringify(g));bad.crew[4].path=[[999,0]];
+    assert(!decode(JSON.stringify(bad)));
+    animateStaff(.5);
+    follow(-104);track();assert.equal(tx,g.crew[4].x);release();
+    g.p=[];
+    for(let n=0;n<200;n++)rounds(.05);
+    assert(present(lead,0));
+    lead.wc=101;rounds(.05);
+    assert.equal(lead.to,-3);
+    for(let n=0;n<620;n++)rounds(.05);
+    assert(present(lead,0)&&lead.wc<20);
+    const temp=g.crew[4];
+    for(const slot of [1,2]){
+      g.p=[{slot,task:0}];
+      for(let n=0;n<150;n++)rounds(.05);
+      assert(present(temp,slot));
+    }
+    console.log("Staff relief, routing and breaks passed",soft);
+  `);
+}
 process.exit(0);

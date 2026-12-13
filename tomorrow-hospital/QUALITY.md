@@ -2,6 +2,13 @@
 
 Keep the existing private site and preserve saves in the tomorrow-1 namespace. Maintain an original contemporary hospital art direction, Chinese UI and one-thumb Android and iOS controls.
 
+## V16 · Clinical staffing
+
+- In the browser preview, hire a doctor and a nurse, follow the GP and inspect the dark dual-sided display, waveform, desk and chair. Reopen the personnel panel after a reload and check that both hires remain. Visit the dining and restroom area.
+- The architecture suite exercises meal and restroom trips, staffing costs, patient waiting with a nurse alone, relief coverage, following, cross-clinic dispatch and portable state validation in Canvas and NullEngine. The equipment suite checks exact treatment progress increments across shift changes.
+- The three starter clinicians and up to six mobile hires have individual needs. Expansion-room leads and fixed shift bonuses stay department-specific. Mobile units use corridor and doorway waypoints. Characters may briefly overlap in tight spaces.
+- Allow for walking and breaks with GP, laboratory and pharmacy base durations of 3.8, 3.9 and 2.1 simulation seconds. Keep the existing crowd and campaign thresholds.
+
 ## V15 · Wall editing and materials
 
 - Browser preview on a day 31 save covered a 25 m² shell enlarged by a full wall to 30 m², then by a local projection to 31 m². Inspect side grip visibility after dragging. The normal view includes textured desks, windows, diagnostic displays and sample racks.
