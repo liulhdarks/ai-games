@@ -17,7 +17,15 @@ function createCampus(){
   names.forEach((n,i)=>catalog["r"+i]=[n,prices[i]]);
   const room=t=>/^r\d+$/.test(t),road=t=>["walk","tile","deck"].includes(t);
   const lot=(t,n,a=0)=>({t,n,a,extra:[]});
-  const cost=b=>catalog[b.t][1]+90*b.extra.length;
+  const cost=b=>b.baseRoad&&road(b.t)?0:catalog[b.t][1]+90*b.extra.length;
+  // One central approach joins two loops. The floor and perimeter never occupy lots.
+  function starterRoads(){
+    const ids=new Set();
+    for(let row=6;row<15;row++)ids.add(row*24+12);
+    for(const row of [6,11])for(let col=2;col<=21;col++)ids.add(row*24+col);
+    for(const col of [2,21])for(let row=7;row<11;row++)ids.add(row*24+col);
+    return [...ids].map(n=>({...lot("tile",n),baseRoad:true}));
+  }
   function point(b,x,z){
     for(let i=0;i<b.a;i++)[x,z]=[z,-x];
     return [X(b.n)+x,Z(b.n)+z];
@@ -43,6 +51,11 @@ function createCampus(){
   let baseline=readLocal(key),locked=false,rate=0;
   const s=restore(baseline)||restore(readLocal(key+"-backup"))||
     {lots:[],cash:42000,t:0,done:0,dirt:0,seq:0,next:0,persons:[]};
+  // A previous visit may have auto-saved an untouched V17 field.
+  if(!s.infrastructure){
+    if(!s.lots.length&&!s.persons.length&&!s.seq&&!s.t)s.lots=starterRoads();
+    s.infrastructure=1;
+  }
   function save(){
     if(locked)return false;
     if(readLocal(key)!==baseline){locked=true;rate=0;toast("其他页面已更新，刷新后继续",60000);return false}
@@ -53,7 +66,7 @@ function createCampus(){
     baseline=raw;return true;
   }
   const map=new Map(),network=new Set(),env=new Map(),actors=new Map(),history=[];
-  let active=[],built=[],ghost=[],preview=[],labels=[],extension=null,tab="道路",tool="walk",angle=0;
+  let active=[],built=[],ghost=[],preview=[],labels=[],extension=null,tab="科室",tool="desk",angle=0;
   const openLots=t=>active.filter(b=>b.t===t);
   function index(){
     map.clear();network.clear();env.clear();
@@ -113,20 +126,36 @@ function createCampus(){
   }
   function landscape(){
     box(0,-.32,0,145,.52,125,"90c692");
-    box(1,.08,-1,48.18,.3,32.18,"759f78");
+    box(1,.08,-1,48.18,.3,32.18,"94acb1");
     for(let n=0;n<384;n++){
-      const x=X(n),z=Z(n),seed=n*137%113;
-      box(x,.249,z,1.973,.052,1.973,["abcf94","b0d399","aed198","a9ce95"][seed%4]);
-      if(seed%4===1)for(let k=-1;k<=1;k++)orb(x+k*.13+.48,.284,z+Math.sin(k+seed)*.17,.082,.038,.12,k?"d6e5a0":"faf0bb");
+      const x=X(n),z=Z(n);
+      const band=(n%24+Math.floor(n/24))%2;
+      surface("stone",x,.247,z,1.977,.055,1.977,band?"eceee9":"e5e9e5");
+    }
+    // Short panels keep the cutaway readable from both sides in Canvas.
+    function fence(x,z,horizontal,span,height){
+      const w=horizontal?span:.23,d=horizontal?.23:span;
+      surface("stone",x,.27+height/2,z,w,height,d,"f5f5eb");
+      box(x,.27+height*.69,z,w+.025,.17,d+.025,"47978e");
+      surface("steel",x,.3+height,z,w+.1,.1,d+.1,"78969b");
+    }
+    function post(x,z,h){
+      box(x,.34+h/2,z,.44,h+.15,.44,"b6cbd0");
+      box(x,h+.45,z,.53,.11,.53,"527d85");
+      box(x,h+.56,z,.34,.12,.34,"ffeca9");
     }
     for(let j=0;j<24;j++){
       const x=X(j);
-      for(const z of [-17.26,15.26])if(z<0||x!==0){
-        box(x,.28,z,1.99,.3,.45,"599b70");
-        orb(x+.42,.53,z,1.21,.51,.68,j%2?"70b563":"62ad72");
-      }
+      fence(x,-17.17,true,2,1.26);
+      if(x)fence(x,15.17,true,Math.abs(x)===2?1.8:2,.7);
       if(j%2)tree(x,-19.3,.98+Math.sin(j)*.24);
+      if(j%3===0){post(x+1,-17.17,1.26);post(x+1,15.17,.7)}
     }
+    for(const x of [-23.17,25.17]){
+      for(let i=0;i<16;i++)fence(x,-16+i*2,false,2,1);
+      for(let z=-13;z<=11;z+=4)post(x,z,1);
+    }
+    post(-23,-17.17,1.26);post(-23,15.17,.7);
     for(const side of [-24,26])for(let j=-8;j<8;j++){
       box(side,.17,j*2,1.8,.21,1.97,"d8d9bd");
       if(j%2)tree(side+Math.sign(side)*1.45,j*2,1.16);else plant(side,j*2,.75);
@@ -170,7 +199,14 @@ function createCampus(){
       }
       if(trial)box(X(front(b)),.37,Z(front(b)),1.42,.045,1.42,"45ca98");
     }else if(road(t)){
-      surface(t==="deck"?"oak":"stone",x,.311,z,1.99,.061,1.99,t==="deck"?"dba671":t==="tile"?"edf2ef":"e7dbc1");
+      surface(t==="deck"?"oak":"stone",x,.311,z,1.99,.061,1.99,t==="deck"?"dba671":t==="tile"?"acd9d6":"e7dbc1");
+      if(t==="tile"){
+        for(const [i,j] of [[-1,0],[1,0],[0,-1],[0,1]]){
+          const k=cell(x+2*i,z+2*j);
+          if(k===gate||road(map.get(k)?.t)||trial&&preview.some(a=>a.n===k))continue;
+          box(x+i*.922,.348,z+j*.922,i?.074:1.92,.012,j?.074:1.92,"408e8b");
+        }
+      }
       if(t==="deck")for(let j=-2;j<=2;j++)box(x,.349,z+.4*j,1.99,.01,.023,"b38663");
       if(!trial&&!network.has(n))box(x,.355,z,.27,.02,.27,"e58550");
     }else{
@@ -386,7 +422,7 @@ function createCampus(){
     const sum=preview.reduce((v,b)=>v+cost(b),0);
     const hint=tool==="expand"?(extension?"点相邻空格扩建":"点选要扩建的科室"):hints[tool]||(room(tool)?"6 × 6 米 · 点选门的位置":"改善 5 米内环境");
     $("lakeActions").innerHTML=preview.length?button("cancel","取消")+(!road(tool)?button("rotate","转向 ↻"):"")+button("ok","确认建造 ¥"+sum,true):
-      '<span>'+hint+'</span>'+(tab==="道路"?button("spine","铺主路"):"")+(tab==="运营"?button("fast","速度 ×"+(rate||1)):button("undo","撤销"));
+      '<span>'+hint+'</span>'+(tab==="道路"?button("spine","补齐路网"):"")+(tab==="运营"?button("fast","速度 ×"+(rate||1)):button("undo","撤销"));
   }
   function uiUpdate(){
     stats();controls();
@@ -430,7 +466,12 @@ function createCampus(){
       }
       return;
     }
-    if(k==="spine"){tool="walk";uiUpdate();return pave(gate,156)}
+    if(k==="spine"){
+      tool="tile";uiUpdate();
+      const missing=starterRoads().filter(b=>!map.has(b.n));
+      if(!missing.length){clearPreview();return toast("预设道路已铺满或被占用")}
+      return show(missing);
+    }
     if(k==="run"||k==="fast"){
       if(locked)return;
       if(!rate&&(!openLots("desk").length||!active.some(b=>room(b.t))||!s.persons.some(p=>p.role===1)))return toast("请接通挂号台、科室并招聘医生");
@@ -458,7 +499,7 @@ function createCampus(){
   }
   ui.onclick=e=>{const key=e.target.closest("button")?.dataset.k;if(key)command(key)};
   function select(n){
-    if(!valid(n))return toast("请选择院区内的草地");
+    if(!valid(n))return toast("请选择院区内的地板");
     const b=map.get(n);
     if(tool==="erase"){
       if(!b)return toast("这里没有可拆除的设施");
@@ -518,6 +559,6 @@ function createCampus(){
     if(sceneDirty||dt||!soft){sceneDirty=false;render(dt)}
     accum+=dt;if(accum>.5){stats();accum=0}
   }
-  $("msg").textContent="";landscape();home();refresh();
+  $("msg").textContent="";landscape();home(innerWidth>=720&&!s.persons.length);refresh();
   return {frame:loop,save,state:s,command,select,advance,route,render,pave,average,network,validate,lot,footprint,openLots};
 }

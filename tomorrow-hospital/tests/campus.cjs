@@ -53,16 +53,24 @@ for(const soft of [true,false]){
   data.clear();
   run(soft,`
 const {command,select,state,network,advance,render,openLots,average,route}=campus;
-assert.equal(state.lots.length,0);
+assert.equal(state.cash,42000);
+assert.equal(state.lots.length,55);
+assert(state.lots.every(b=>b.baseRoad&&b.t==="tile"&&network.has(b.n)));
+assert.equal(openLots("desk").length,0);
+assert(route(372,146)&&route(372,285));
 const place=(t,n)=>{command(t);select(n);command("ok")};
+command("erase");select(146);
+assert.equal(state.cash,42000);
+assert.equal(network.size,55);
 command("spine");command("ok");
-assert.equal(network.size,10);
+assert.equal(network.size,56);
+assert.equal(state.cash,42000);
 assert.equal(route(372,156).length,9);
 place("desk",349);place("r0",132);
 assert.equal(openLots("r0").length,1);
 const old=average(false);
 place("seat",301);place("bin",181);place("flowers",205);
-place("rest",277);place("water",253);place("wc",229);place("cafe",325);
+place("rest",299);assert.equal(openLots("rest").length,1);place("water",253);place("wc",229);place("cafe",325);
 assert(average(false)>old);
 command("expand");select(132);select(134);
 assert.equal(campus.footprint(openLots("r0")[0]).length,10);
@@ -90,5 +98,17 @@ assert(!data.has('tomorrow-1'));
     campus.render(.05);
     assert(campus.save());
   `);
+}
+for(const lots of [[],[{t:"walk",n:348,a:0,extra:[]}]]){
+  data.clear();
+  data.set("tomorrow-lake-1",JSON.stringify({lots,cash:42000,t:0,done:0,dirt:0,seq:0,next:0,persons:[]}));
+  run(true,`
+    assert.equal(campus.state.lots.length,${lots.length||55});
+    assert.equal(campus.state.infrastructure,1);
+    if(campus.state.lots.length===1)assert.equal(campus.state.lots[0].t,"walk");
+    campus.command("erase");campus.select(348);
+    assert(campus.save());
+  `);
+  run(true,`assert(!campus.state.lots.some(b=>b.n===348))`);
 }
 process.exit(0);
