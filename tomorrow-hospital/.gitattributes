@@ -25,3 +25,5 @@
 *.fbx filter=lfs diff=lfs merge=lfs -text
 *.mp3 filter=lfs diff=lfs merge=lfs -text
 *.flac filter=lfs diff=lfs merge=lfs -text
+vendor/babylonjs/babylon.js -text -diff linguist-vendored
+vendor/babylonjs/license.md -text

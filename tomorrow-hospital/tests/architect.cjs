@@ -1,0 +1,205 @@
+const fs = require("node:fs"),
+  assert = require("node:assert/strict"),
+  BABYLON = require(process.cwd() + "/dist/babylon.js");
+let calls = 0;
+const brush = new Proxy(
+  {
+    createImageData(w, h) {
+      return { data: new Uint8ClampedArray(w * h * 4) };
+    },
+    createLinearGradient() {
+      return { addColorStop() {} };
+    },
+  },
+  { get: (t, p) => t[p] ?? (() => calls++) },
+);
+const el = () => ({
+  style: {},
+  append() {},
+  remove() {},
+  getContext() {
+    return brush;
+  },
+  lastChild: {},
+  matches: () => false,
+  showModal() {
+    this.open = true;
+  },
+  close() {
+    this.open = false;
+  },
+  children: [],
+});
+const document = { body: el(), createElement: el, getElementById: el, addEventListener() {} },
+  data = new Map(),
+  localStorage = {
+    getItem(k) {
+      return data.get(k);
+    },
+    setItem(k, v) {
+      data.set(k, v);
+    },
+  },
+  innerWidth = 360,
+  innerHeight = 740,
+  devicePixelRatio = 1;
+function run(soft,checks){
+  let script=fs.readFileSync('dist/game.js','utf8').replace('!B.Engine.isSupported()',String(soft))
+    .replace('new B.Engine(c, true)','new B.NullEngine()')
+    .replace('else eng.runRenderLoop(frame)','else frame()');
+  eval(script+'\n'+checks);
+}
+const checks=`
+speed=0;
+g.p=[];g.arrival=10000;
+const before=g.money;
+launchPlan(false);
+assert(planner.open && !wallInk.length && !draft.parts.some(Boolean));
+planner.setPointerCapture=()=>{};
+const coordBefore=coord;
+coord=e=>[e.clientX,e.clientY];
+const touch=(x,y,id=1)=>({pointerId:id,clientX:x,clientY:y,target:{closest:s=>s==='#blueprint'},preventDefault(){}});
+planner.onpointerdown(touch(0,0));planner.onpointercancel(touch(5,5));
+assert(!wallInk.length&&!drag);
+planner.onpointerdown(touch(0,0));planner.onpointerdown(touch(1,1,2));planner.onpointerup(touch(5,5));
+assert(!wallInk.length&&!drag);
+coord=coordBefore;
+wallInk=stroke([], [0,0],[4,3]);nextBuild();assert.equal(phaseBuild,0);
+wallInk=stroke([], [5,1],[0,1]);wallInk=stroke(wallInk,[0,1],[0,6]);
+wallInk=stroke(wallInk,[0,6],[5,6]);nextBuild();assert.equal(phaseBuild,0);
+wallInk=stroke(wallInk,[5,6],[5,1]);nextBuild();
+assert.equal(phaseBuild,1);assert.equal(draft.w,5);assert.equal(draft.h,5);
+placeDoor(0);nextBuild();assert.equal(phaseBuild,1);
+showPeek();frame();endPeek();assert(!motors[9]);
+placeDoor(2);nextBuild();chooseKit(4);
+assert.equal(draft.type,4);
+stamp=-1000;construct();assert.equal(g.money,before);
+layDevice(proposed(0,0,0),0);
+assert(!proposed(1,0,1));assert(!proposed(2,4,2));
+showPeek();frame();assert(motors[9].bed);endPeek();
+layDevice(proposed(0,3,1),1);layDevice(proposed(2,0,2),2);
+assert(!validLayout(draft));stamp=-1000;construct();assert.equal(g.money,before);
+rewind();rewind();
+layDevice(proposed(3,0,1),1);layDevice(proposed(2,0,2),2);
+selectDevice(-1);layDevice(proposed(4,3,-1),-1);
+assert(validLayout(draft));
+assert.equal(changeCost(),8130);
+stamp=performance.now();construct();assert.equal(g.money,before);
+stamp=-1000;
+const orig=localStorage.setItem;
+localStorage.setItem=()=>{throw Error('quota')};
+construct();assert.equal(g.money,before);assert.equal(g.rooms.length,4);
+localStorage.setItem=orig;
+stamp=-1000;construct();assert.equal(g.money,before-8130);
+assert.equal(doorX(4),-12.5);assert.equal(g.wing[4].parts[0].x,0);
+assert(!planner.open);planner.onclose();
+assert.equal(g.wing[4].furniture.length,1);
+assert(readBackup(portableBackup()));
+const priorPlan=structuredClone(g);
+for(const patch of [{parts:[null,null,null]},{door:0},{furniture:[{kind:1,x:0,y:0}]},
+  {parts:[{x:0,y:0},{x:0,y:3},{x:2,y:0}]},{parts:[{x:0,y:0},{x:3,y:0},{x:3,y:0}]}]){
+  const forged=structuredClone(g);Object.assign(forged.wing[4],patch);
+  assert.equal(decode(JSON.stringify(forged)),null);
+}
+refitPlan(4);assert.equal(changeCost(),0);
+pick=3;removeDevice();assert.equal(changeCost(),-120);
+layDevice(proposed(3,2,2),2);stamp=-1000;construct();planner.onclose();
+assert.equal(before-g.money,8010);
+assert.equal(g.wing[4].parts[2].x,3);
+undoWest(4);assert.equal(g.money,before);
+assert(!motors[4]);
+for(const type of [0,1,2,3,4,5,6,7,8,9,10,11]){
+  const hall=type<4;
+  const i=hall?3:4;
+  launchPlan(hall);
+  wallInk=stroke([],[4,4],[0,0]);nextBuild();placeDoor(1);nextBuild();chooseKit(type);
+  layDevice(proposed(2,0,0),0);layDevice(proposed(0,0,1),1);
+  layDevice(proposed(0,3,2),2);
+  assert(validLayout(draft,hall),'failed minimum room '+type);
+  assert(accessPath(draft).length>=2);
+  const cost=costOf(draft);
+  stamp=-1000;construct();assert(!planner.open);planner.onclose();
+  assert.equal(g.money,before-cost);assert.equal(g.rooms[i],type);
+  assert.equal(planned(i).type,type);assert.equal(doorX(i),cellX(draft,1));
+  frame();assert.equal(queuePlaces(i).length,4);
+  assert(readBackup(portableBackup()));
+  if(type===4||type===10||type===7||type===8){
+    const m=human('426cb5',32),loc=anchors(draft),p={x:doorX(i),z:-1.7,task:1,duration:2,slot:i,rot:Math.PI};
+    m.position.set(p.x,.36,p.z);equipment(i,p);attend(m,p,.5);
+    assert(Math.abs(m.position.x-loc.x)<.001);
+    if(type===4)assert(Math.abs(m.position.z-motors[i].bed.position.z)<.001);
+    if(type===10)assert(Math.abs(m.position.z-motors[i].probe.position.z)<.36);
+    m.dispose();
+  }
+  if(type===3){
+    const snapshot=structuredClone(g);
+    swapHospital(priorPlan);assert(!g.annex&&g.wing[4].type===4);
+    swapHospital(snapshot);assert(g.annex&&!g.wing[4]);
+  }
+  if(type<11){
+    if(hall)undo();else undoWest(i);
+    assert.equal(before,g.money);assert(!motors[i]);assert.equal(g.rooms[i],-1);
+  }
+}
+const p={id:g.count++,x:-1,z:.1,plan:[-1,11,-2],stage:1,slot:-1,task:0,wait:0,path:[]};
+g.p.push(p);next(p);
+for(let j=0;j<450&&!p.indoor;j++)tick(.05);
+assert(p.indoor);assert.equal(p.slot,4);assert(save());assert(readBackup(portableBackup()));
+refitPlan(4);assert(!planner.open);
+console.log(soft?'Canvas':'NullEngine','12 plans, 4 lobby refunds, preview, placement, blocked route, restore and quota passed');
+`;
+for(const soft of [true,false]){
+  data.clear();
+  run(soft,checks);
+  run(soft,`
+    const visitor=g.p[0],d=planned(4);
+    assert(visitor.indoor&&d.type===11);
+    const first=g.visits[4]||0;
+    for(let n=0;n<1500 && g.p.length;n++){
+      tick(.05);
+      if(visitor.z < -1.21){
+        const x=Math.floor(landX(d)-visitor.x),y=Math.floor(visitor.z+1.2+d.h);
+        assert(!fixtures(d).some(a=>inside(a,x,y)), 'route intersects a fixture');
+      }
+    }
+    assert(!g.p.length && g.visits[4]===first+1);
+    console.log('Resumed and discharged visitor through configured door');
+  `);
+}
+// A fresh 30-day campus uses the production editor, not the legacy seeder.
+data.clear();
+run(false,`
+for(const type of [8,9,10,11]){
+  launchPlan();
+  const n=(type-8)*4;
+  wallInk=stroke([],[n-origin,2],[n-origin+4,6]);nextBuild();
+  placeDoor(type%2?1:2);nextBuild();chooseKit(type);
+  layDevice(proposed(0,0,0),0);
+  layDevice(proposed(2,0,1),1);
+  layDevice(proposed(3,2,2),2);
+  stamp=-1000;construct();assert(!planner.open);
+  planner.onclose();
+}
+recruit(0,0);
+const peopleSeen=new Map();
+for(let i=0;i<145000;i++){
+  tick(.05);
+  if(i%20===0){
+    for(const p of g.p){
+      if(!peopleSeen.has(p.id))peopleSeen.set(p.id,g.t);
+      assert(g.t-peopleSeen.get(p.id)<400,'stalled patient '+p.id);
+    }
+  }
+  if(i%4800===0)assert(readBackup(portableBackup()),'invalid day-end snapshot');
+}
+assert(g.done>950&&g.money===28000+g.earned-g.spent&&[4,5,6,7].every(i=>g.visits[i]>100));
+assert(save());
+console.log('30 days of player-placed equipment',g.done,g.money,[4,5,6,7].map(i=>g.visits[i]));
+`);
+run(false,`
+assert(g.day===30 && g.wing[7].door===1);
+const done=g.done;
+for(let i=0;i<800;i++)tick(.05);
+assert(g.done>done);
+`);
+process.exit(0);

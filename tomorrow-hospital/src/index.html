@@ -1,0 +1,718 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"
+  /><title>明日医疗中心</title>
+  <style>
+    dialog {
+      border: 0;
+      border-radius: 24px;
+      width: min(94vw, 500px);
+      padding: 16px;
+      color: #163747;
+      max-height: 93dvh;
+      overflow: auto;
+      box-shadow: 0 20px 100px #102c4766;
+    }
+    dialog::backdrop {
+      background: #0b2d459e;
+      backdrop-filter: blur(4px);
+    }
+    button:disabled {
+      opacity: 0.45;
+    }
+    @media (max-height: 520px) {
+      dialog p {
+        margin: 2px;
+      }
+      dialog {
+        padding: 8px;
+      }
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
+      margin: 0;
+      overflow: hidden;
+      font: 14px system-ui;
+      color: #163747;
+      background: #acdaba;
+      user-select: none;
+    }
+    #c { transform: translateZ(0) }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100dvh;
+      touch-action: none;
+      outline: none;
+    }
+    button {
+      border: 0;
+      font: inherit;
+      font-weight: 650;
+      color: inherit;
+      background: none;
+      cursor: pointer;
+      min-width: 46px;
+      min-height: 46px;
+      border-radius: 15px;
+      display: inline-flex;
+      gap: 7px;
+      align-items: center;
+      justify-content: center;
+      touch-action: manipulation;
+    }
+    button:active {
+      transform: scale(0.94);
+    }
+    button:hover {
+      background: #dcf5ef;
+    }
+    svg {
+      width: 23px;
+      height: 23px;
+      flex: none;
+    }
+    header,
+    footer,
+    #zoom,
+    #panel,
+    #msg,
+    #tags {
+      position: fixed;
+    }
+    header,
+    footer {
+      left: 3%;
+      right: 3%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+    header {
+      top: max(18px, env(safe-area-inset-top));
+    }
+    footer {
+      bottom: max(20px, env(safe-area-inset-bottom));
+    }
+    .card,
+    #panel {
+      background: #fffffff5;
+      border: 1px solid white;
+      box-shadow:
+        0 6px 18px #193d5030,
+        0 2px 3px #153d5117;
+      border-radius: 21px;
+      pointer-events: auto;
+      padding: 5px;
+      display: flex;
+      align-items: center;
+    }
+    .brand {
+      padding: 10px 18px 10px 10px;
+      gap: 11px;
+      font-size: 17px;
+      font-weight: 850;
+    }
+    .logo {
+      background: #0cb499;
+      color: white;
+      width: 42px;
+      height: 42px;
+      border-radius: 14px;
+      display: grid;
+      place-items: center;
+    }
+    .logo svg {
+      width: 32px;
+      height: 32px;
+    }
+    small {
+      display: block;
+      font-size: 11px;
+      letter-spacing: 1px;
+      color: #78919a;
+      font-weight: 600;
+      margin-top: 2px;
+    }
+    #stats button {
+      padding: 0 16px;
+      font-size: 16px;
+    }
+    #stats svg {
+      color: #04a782;
+    }
+    #stats button:nth-child(2) svg {
+      color: #4189db;
+    }
+    #stats button:last-child svg {
+      color: #efad26;
+      fill: #ffce52;
+    }
+    #zoom {
+      right: 3%;
+      bottom: 120px;
+      flex-direction: column;
+    }
+    #dock button {
+      flex-direction: column;
+      width: 78px;
+      gap: 3px;
+      font-size: 13px;
+      height: 62px;
+    }
+    #dock svg {
+      color: #008b80;
+    }
+    #dock button:first-child,
+    .active,
+    .primary,
+    .primary:hover {
+      background: #008e83;
+      color: white;
+    }
+    #dock button:first-child svg {
+      color: white;
+    }
+    #time {
+      padding: 6px 8px 6px 15px;
+      gap: 4px;
+    }
+    #clock {
+      margin-right: 8px;
+      font-size: 18px;
+      font-weight: 800;
+    }
+    #panel {
+      bottom: max(105px, calc(env(safe-area-inset-bottom) + 85px));
+      left: 3%;
+      width: min(380px, 94%);
+      display: none;
+      padding: 16px;
+      max-height: 62dvh;
+      overflow: auto;
+    }
+    h3,
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin: 0;
+      gap: 6px;
+    }
+    h3 {
+      font-size: 19px;
+    }
+    .row {
+      padding: 10px 0;
+      border-top: 1px solid #e5efed;
+    }
+    p {
+      line-height: 1.65;
+      color: #506b79;
+      margin: 6px 0 14px;
+    }
+    .primary {
+      padding: 0 14px;
+    }
+    #msg {
+      top: 105px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #113d49ed;
+      color: white;
+      padding: 10px 18px;
+      border-radius: 22px;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+    #msg:empty {
+      display: none;
+    }
+    #tags {
+      inset: 0;
+      pointer-events: none;
+    }
+    #tags span {
+      position: absolute;
+      transform: translate(-50%, -100%);
+      white-space: nowrap;
+      color: white;
+      background: #194154ed;
+      padding: 5px 10px;
+      border-radius: 9px;
+      font-weight: 700;
+      font-size: 12px;
+      box-shadow: 0 3px 7px #2346;
+    }
+    #tags span:before {
+      content: "";
+      position: absolute;
+      height: var(--stem, 0px);
+      width: 2px;
+      left: 50%;
+      top: 100%;
+      background: #19415491;
+    }
+    #tags span:after {
+      content: "";
+      position: absolute;
+      top: 100%;
+      left: calc(50% - 4px);
+      border: 5px solid transparent;
+      border-top-color: #194154ed;
+    }
+    @media (max-width: 700px) {
+      header {
+        top: max(10px, env(safe-area-inset-top));
+        align-items: flex-start;
+      }
+      .brand {
+        font-size: 14px;
+        padding: 6px;
+        gap: 6px;
+      }
+      .brand small {
+        display: none;
+      }
+      .logo {
+        width: 31px;
+        height: 31px;
+        border-radius: 11px;
+      }
+      #stats {
+        padding: 0 4px;
+      }
+      #stats button {
+        padding: 0 4px;
+        gap: 3px;
+        font-size: 13px;
+        min-height: 44px;
+        min-width: 38px;
+      }
+      #stats svg {
+        width: 17px;
+      }
+      #zoom {
+        bottom: 150px;
+      }
+      #dock button {
+        width: 58px;
+        height: 52px;
+        font-size: 11px;
+      }
+      #time {
+        padding: 4px;
+        gap: 0;
+      }
+      #clock {
+        font-size: 14px;
+        margin: 0 4px;
+      }
+      #time button {
+        min-width: 40px;
+      }
+      footer {
+        bottom: max(12px, env(safe-area-inset-bottom));
+      }
+      #msg {
+        top: 75px;
+        font-size: 12px;
+      }
+      #tags span {
+        font-size: 10px;
+        padding: 4px 6px;
+      }
+      #panel {
+        bottom: max(88px, calc(env(safe-area-inset-bottom) + 75px));
+      }
+    }
+    @media (max-width: 385px) {
+      .brand div:last-child {
+        display: none;
+      }
+      #dock button {
+        width: 48px;
+      }
+      #time button {
+        min-width: 36px;
+      }
+    }
+    @media (max-height: 520px) {
+      #zoom {
+        flex-direction: row;
+        bottom: 91px;
+      }
+      header {
+        top: 6px;
+      }
+      footer {
+        bottom: 6px;
+      }
+      #panel {
+        bottom: 85px;
+        max-height: 55dvh;
+      }
+      #msg {
+        top: 70px;
+      }
+    }
+    #fitgrid {
+      display: grid;
+      grid-template-columns: repeat(var(--cols), 1fr);
+      gap: 3px;
+      margin: 10px 0;
+    }
+    #fitgrid button {
+      background: #e4f2ef;
+      min-width: 0;
+      font-size: 13px;
+      min-height: clamp(34px, 10vw, 46px);
+      padding: 0;
+      border-radius: 8px;
+      color: #148579;
+    }
+    #fitgrid button:disabled {
+      background: #e7ebef;
+      opacity: 1;
+      color: #8496a3;
+      font-size: 10px;
+    }
+    #fitgrid button.placed {
+      background: #ffedc6;
+      color: #985c06;
+    }
+    #fitgrid button.active,
+    #palette button.active {
+      background: #008e83;
+      color: white;
+    }
+    #palette {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+      margin: 10px 0;
+    }
+    #palette button {
+      display: block;
+      background: #ecf3f4;
+      font-size: 13px;
+    }
+    #palette .active small {
+      color: white;
+    }
+    @media (max-width: 700px) {
+      #dock button {
+        width: 47px;
+      }
+      #time button {
+        min-width: 36px;
+      }
+      #zoom {
+        bottom: 108px;
+      }
+    }
+    @media (max-width: 370px) {
+      #dock button {
+        width: 41px;
+        min-width: 40px;
+      }
+      #time button {
+        min-width: 32px;
+        padding: 2px;
+      }
+      #clock {
+        margin: 0 2px;
+        font-size: 12px;
+      }
+      #time {
+        padding: 3px;
+      }
+    }
+    #goal {
+      position: fixed;
+      top: max(96px, calc(env(safe-area-inset-top) + 77px));
+      left: 3%;
+      background: #113c49f5;
+      color: white;
+      font-size: 13px;
+      padding: 6px 14px;
+      box-shadow: 0 4px 14px #15394730;
+      border-radius: 16px;
+    }
+    #goal span {
+      color: #ffda70;
+      font-size: 19px;
+    }
+    #goal.earned {
+      background: #ffda76;
+      color: #203f4d;
+    }
+    #goal.earned span {
+      color: #047569;
+    }
+    #panel {
+      z-index: 3;
+    }
+    .focus {
+      padding: 14px 16px 4px;
+      border-radius: 17px;
+      background: linear-gradient(135deg, #e0f6ef, #eef4ff);
+      margin: 8px 0 12px;
+    }
+    .focus h2 {
+      margin: 7px 0;
+      font-size: 24px;
+    }
+    .focus small {
+      color: #37766e;
+    }
+    progress {
+      height: 9px;
+      width: 100%;
+      accent-color: #069d87;
+    }
+    .segment {
+      display: flex;
+      gap: 4px;
+      background: #ebf4f4;
+      padding: 3px;
+      border-radius: 16px;
+      margin: 6px 0 12px;
+    }
+    .segment button {
+      flex: 1;
+    }
+    #msg {
+      top: 158px;
+    }
+    @media (max-width: 700px) {
+      #goal {
+        top: max(64px, calc(env(safe-area-inset-top) + 55px));
+        min-height: 42px;
+      }
+      #msg {
+        top: 119px;
+      }
+      #zoom {
+        bottom: 94px;
+      }
+      #panel {
+        max-height: 68dvh;
+      }
+    }
+    @media (max-height: 520px) {
+      #goal {
+        top: 78px;
+        min-height: 38px;
+        font-size: 12px;
+      }
+      #msg {
+        top: 10px;
+      }
+      #panel {
+        bottom: 85px;
+        max-height: 65dvh;
+      }
+    }
+    .segment button.active,
+    .segment button.active:hover,
+    #dock button:first-child:hover {
+      color: #fff;
+      background: #007a72;
+    }
+    .segment button {
+      min-height: 48px;
+    }
+    #goal.earned:hover {
+      background: #ffda76;
+    }
+    #goal:hover {
+      background: #173d4b;
+    }
+    #goal.earned {
+      color: #173d4b;
+    }
+    #follow {
+      max-width:94vw;
+      font-size:clamp(12px,3.5vw,15px);
+      display: none;
+      position: fixed;
+      left: 50%;
+      bottom: 110px;
+      transform: translateX(-50%);
+      background: #163747;
+      color: white;
+      padding: 5px 18px;
+      white-space: nowrap;
+      box-shadow: 0 6px 12px #17445535;
+    }
+    .chosen {
+      color: #008474;
+      white-space: nowrap;
+    }
+    .journey {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin: 14px 0;
+    }
+    .journey span {
+      padding: 6px 8px;
+      background: #e6eeee;
+      border-radius: 9px;
+      font-size: 12px;
+    }
+    .journey .here {
+      color: white;
+      background: #008e83;
+    }
+    .row .primary {
+      white-space: nowrap;
+    }
+    .trend {
+      height: 116px;
+      border-radius: 12px;
+      background: #f1f5f7;
+      padding: 8px;
+      display: flex;
+      align-items: end;
+      gap: 8px;
+    }
+    .trend > div {
+      flex: 1;
+      max-width: 42px;
+      font-size: 11px;
+      text-align: center;
+    }
+    .trend b {
+      line-height: 18px;
+    }
+    .trend > div div {
+      border-radius: 3px;
+    }
+    .row span small {
+      letter-spacing: 0;
+    }
+    #conflict[hidden] {display: none}
+    #conflict {
+      position: fixed;
+      top: max(84px, calc(env(safe-area-inset-top) + 75px));
+      left: 50%;
+      transform: translateX(-50%);
+      white-space: nowrap;
+      background: #934418;
+      color: white;
+      z-index: 9;
+      padding: 0 14px;
+    }
+    @media (max-width:700px){#conflict {top:max(64px, calc(env(safe-area-inset-top) + 55px))}}
+    #vault {overscroll-behavior:contain; font-size:14px}
+    #vault h3 button {font-size:24px; background:#eef5f5}
+    #vault .focus {margin-top:12px}
+    #vault .focus p {margin:4px 0; font-weight:700; color:inherit}
+    #vault .transfer {display:flex; gap:7px; margin:12px 0 0; flex-wrap:wrap}
+    #vault .transfer button {flex:1; min-height:46px; padding:0 6px; font-size:14px; white-space:nowrap}
+    #vault .transfer button:not(.primary) {background:#dff4f2; color:#00665f}
+    #vault .localHint {font-size:12px; color:#426674; margin:10px 0 14px}
+    #transfer {display:block; width:100%; height:min(26dvh,170px); padding:12px; border:1px solid #8aadba;
+      border-radius:12px; color:#163747; font:16px/1.45 monospace; user-select:text; -webkit-user-select:text; resize:none}
+    .slot {
+      border-top:1px solid #dbe9e8;
+      display:grid;
+      grid-template-columns:1fr auto;
+      align-items:center;
+      gap:6px;
+      padding:10px 0;
+    }
+    .slot span {grid-area:2/1/3/3; color:#456572; font-size:13px}
+    .slot div {display:flex; gap:10px}
+    .slot button:not(.primary) {background:#e3f4f2; color:#006d64; padding:0 13px}
+    .challenge {border-radius:18px; background:linear-gradient(135deg,#dff6ed,#eaf4fd);padding:15px;margin:8px 0 12px}
+    .challenge h3 {margin:8px 0 12px}
+    .challenge small {color:#326764;letter-spacing:0}
+    .challenge strong {display:block;margin-top:12px;color:#006958}
+    .criterion {display:flex;justify-content:space-between;gap:6px;font-size:14px;margin-top:8px}
+    .criterion b {white-space:nowrap}
+    .challenge progress {height:10px;display:block;margin-top:4px}
+    #architect {width:min(98vw,500px);padding:0;max-height:96dvh;overscroll-behavior:contain;background:#f7fbfc;color:#15394e}
+    #architect::backdrop {background:#0b284780;backdrop-filter:blur(5px)}
+    #architect .draftTop {position:static;pointer-events:auto;background:#123d52;color:white;display:flex;align-items:center;gap:8px;padding:7px 14px 7px 18px}
+    .draftTop b {font-size:18px}
+    .draftTop span {color:#8ff0d6;font-size:14px;font-weight:700;margin-left:auto}
+    #architect button {border-radius:12px;min-height:42px;height:auto;min-width:40px;font-size:14px;padding:5px 11px;white-space:nowrap;color:#285365;background:#e3edf1}
+    #architect .exitPlan {font-size:24px;background:#ffffff18;color:white}
+    .steps12 {display:flex;gap:4px;padding:10px 12px 4px}
+    .steps12 b {flex:1;text-align:center;font-size:13px;color:#60808b;padding:6px 0;border-bottom:3px solid #dce8ec}
+    .steps12 .current,.steps12 .past {color:#007b72;border-color:#109a86}
+    .steps12 .current {background:#d7f6ed;border-radius:8px 8px 0 0}
+    #architect .draftBody {padding:5px 15px 8px}
+    .toolrow,.plotstrip,.draftBottom,.viewPlan>div {display:flex;align-items:center;gap:6px}
+    #architect .toolrow {margin:6px 0}
+    #architect .toolrow.minor {margin:4px 0}
+    #architect .toolrow button {flex:1}
+    #architect .toolrow small,.draftBottom small {font-size:12px;color:#496974;text-align:center;flex:1.5}
+    #architect .chosen,#architect button.go {color:white;background:#007f73}
+    #architect button.go {flex:1;font-size:15px}
+    #architect button.warn {background:#fcece6;color:#9f4a32}
+    #architect button.bare {background:#d7eeff;color:#11608f}
+    #architect button:disabled {opacity:.52}
+    #architect .plotstrip button {font-size:23px}
+    .plotstrip>div {flex:1;display:flex;gap:2px;background:#dce6eb;border-radius:6px;overflow:hidden;padding:4px}
+    .plotstrip i {height:19px;flex:1;background:white}
+    .plotstrip i.area {background:#58c9b3}
+    .plotstrip i.built {background:#658094}
+    #architectHint {font-size:13px;line-height:19px;text-align:center;font-weight:650;color:#296176;padding:7px 0;min-height:33px}
+    .drawing {width:min(100%,calc(min(40dvh,322px) * var(--ratio)));margin:auto;padding:10px 10px 7px;background:#d9eaef;border-radius:14px 14px 0 0}
+    #blueprint {position:relative;touch-action:none;cursor:crosshair;outline:1px solid #92b9c4}
+    #blueprint svg {width:100%;height:100%;overflow:visible;pointer-events:none;display:block}
+    .hallway {font-size:11px;letter-spacing:2px;text-align:center;background:#d5e5eb;color:#426273;padding:6px;border-radius:6px}
+    #architect .draftBottom {position:sticky;bottom:0;box-shadow:0 -3px 16px #15435d0d;background:white;padding:10px 14px max(10px,env(safe-area-inset-bottom));z-index:2}
+    #architect .draftBottom button {min-height:46px}
+    #architect .devices small,#architect .departments small {letter-spacing:0}
+    #architect:has(.devices button:nth-child(4)) .drawing {width:min(100%,calc(min(31dvh,268px) * var(--ratio)))}
+    #architect .devices:has(button:nth-child(4)) button {font-size:12px;gap:1px;min-height:46px;padding-block:4px}
+    #architect .devices:has(button:nth-child(4)) small {font-size:10px}
+    .devices,.departments {display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+    .departments {grid-template-columns:repeat(2,1fr);gap:8px}
+    #architect .devices button,#architect .departments button {display:flex;flex-direction:column;align-items:flex-start;padding:9px 8px;gap:5px;background:white;border:1px solid #d3e4e9;font-size:13px;min-width:0}
+    #architect .devices button {touch-action:none;align-items:center;cursor:grab;padding:8px 2px}
+    #architect .devices .held {background:#e0faf1;color:#007268;border:2px solid #008772;padding:7px 1px}
+    #architect .departments button b {border-left:4px solid;padding-left:6px;font-size:15px}
+    #architect .devices small,#architect .departments small {font-size:11px;color:#496979;white-space:normal}
+    #architect.viewPlan {background:transparent;box-shadow:none;overflow:visible;position:fixed;inset:auto 0 2dvh;margin:auto}
+    #architect.viewPlan::backdrop {background:transparent;backdrop-filter:none}
+    .viewPlan>div {padding:10px 12px;border-radius:18px;background:white;box-shadow:0 4px 18px #11384938}
+    .viewPlan>div b {flex:2}
+    body:has(.viewPlan[open])> :not(canvas,dialog,script) {display:none!important}
+    @media(max-height:660px){#architect .draftTop{padding-block:3px}.steps12{padding-top:3px}.drawing{width:min(100%,calc(34dvh * var(--ratio)))}}
+  </style>
+  <canvas id="c"></canvas>
+  <div id="tags"></div>
+  <header>
+    <div class="card brand">
+      <div class="logo">
+        <svg viewBox="0 0 32 32"><path fill="currentColor" d="M11 3h10v8h8v10h-8v8H11v-8H3V11h8Z" /></svg>
+      </div>
+      <div>明日医疗中心<small>松林院区 · 1F</small></div>
+    </div>
+    <div class="card" id="stats"></div>
+  </header>
+  <div class="card" id="zoom"></div>
+  <footer>
+    <div class="card" id="dock"></div>
+    <div class="card" id="time"><div id="clock"></div></div>
+  </footer>
+  <button id="follow"></button
+  ><button id="goal"></button>
+  <button id="conflict" hidden onclick="showVault()">其他页面已保存 · 点此另存</button>
+  <section id="panel"></section>
+  <div id="msg">正在布置松林院区…</div>
+  <script src="babylon.js"></script>
+  <script src="game.js?v=12-blueprint"></script>
+</html>
