@@ -719,6 +719,32 @@
       #architect:has(.devices) button{min-height:36px}
       #architect:has(.devices) .draftBottom button{min-height:42px}
     }
+      body.lake>:not(#lake,#c,#tags,#msg,script){display:none!important}
+    .lake #msg{top:115px;z-index:30;max-width:95vw;white-space:normal}
+    #lake{position:fixed;inset:0;pointer-events:none;color:#163f49;font-size:14px}
+    #lake button{position:static;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:3px;min-width:38px;min-height:39px;border:0;border-radius:12px;color:inherit;background:transparent;font:600 14px system-ui;white-space:nowrap;cursor:pointer;touch-action:manipulation}
+    #lake button:hover{background:#e4f3ef}
+    #lake button.on,#lake #runLake{color:white;background:#087e75}
+    #lake svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+    #lake small{color:inherit;font-size:11px;font-weight:500;opacity:.84}
+    #lakeTop,#lakeDock,#lakeCamera,#lakeNote{position:absolute;pointer-events:auto;padding:7px;background:#fcfffcfa;box-shadow:0 5px 24px #173c4330;border-radius:19px;display:flex;align-items:center}
+    #lakeTop,#lakeDock,#lakeNote{left:50%;transform:translateX(-50%)}
+    #lakeTop{top:max(9px,env(safe-area-inset-top));width:min(96vw,560px);justify-content:space-between}
+    #lakeStats{display:grid;justify-items:center;font-size:12px}
+    #lakeStats strong{font-size:18px}
+    #lakeNote{top:calc(max(9px,env(safe-area-inset-top)) + 66px);background:#123f48eb;color:#fff;width:max-content;max-width:94vw;padding:8px 15px;pointer-events:none;font-size:13px}
+    #lakeCamera{right:11px;top:44%;transform:translateY(-50%);flex-direction:column;padding:4px}
+    #lakeDock{bottom:max(9px,env(safe-area-inset-bottom));width:min(96vw,684px);flex-direction:column;gap:5px}
+    #lakeActions,#lakeChoices,#lakeTabs{width:100%;display:flex;gap:5px;align-items:center;justify-content:space-between}
+    #lakeActions span{padding-left:9px;color:#49696d;font-size:13px}
+    #lakeActions button,#lakeChoices button{background:#eaf3ef;min-height:36px;padding:6px 14px}
+    #lakeChoices{overflow-x:auto;scrollbar-width:thin;justify-content:flex-start}
+    #lakeChoices button{position:relative;flex:1;padding:7px 14px;min-width:max-content;touch-action:pan-x}
+    #lakeChoices i{position:absolute;top:8px;left:5px;width:5px;height:18px;border-radius:4px}
+    #lakeTabs{border-top:1px solid #dae8e6;padding-top:4px}
+    #lakeTabs button{flex:1;font-size:12px;min-height:45px}
+    @media(max-width:510px){#lakeStats span{font-size:10px}#lakeTop button{padding:3px 5px;font-size:12px}#lakeCamera{right:5px}#lakeCamera button{min-height:33px;min-width:33px;font-size:12px}#lakeNote{font-size:12px}#lakeDock{padding:5px}#lakeChoices button{padding:6px 11px;font-size:13px}}
+    @media(max-height:550px){#lakeDock{width:84vw;gap:2px;bottom:3px;padding:3px}#lakeTabs button{flex-direction:row;min-height:30px}#lakeCamera{top:47%}#lakeTop{left:8px;transform:none;width:48vw;top:4px;padding:3px}#lakeNote{left:50%;top:5px;max-width:39vw;transform:none}#lakeStats span{font-size:10px}}
   </style>
   <canvas id="c"></canvas>
   <div id="tags"></div>
@@ -740,7 +766,8 @@
   ><button id="goal"></button>
   <button id="conflict" hidden onclick="showVault()">其他页面已保存 · 点此另存</button>
   <section id="panel"></section>
-  <div id="msg">正在布置松林院区…</div>
-  <script src="babylon.js"></script>
-  <script src="game.js?v=16-staff"></script>
+  <div id="msg">正在加载院区…</div>
+  <script src="../vendor/babylonjs/babylon.js"></script>
+  <script src="campus.js?v=17"></script>
+  <script src="game.js?v=17"></script>
 </html>

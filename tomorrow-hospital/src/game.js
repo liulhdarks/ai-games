@@ -1,3 +1,5 @@
+const campusEnabled=typeof createCampus==="function"&&readLocal("tomorrow-map")!=="pine";
+let campus;
 const $ = (id) => document.getElementById(id),
   B = BABYLON,
   V = B.Vector3,
@@ -294,6 +296,7 @@ function tree(x, z, s) {
       ["51ac7e", "6ebf72", "95d465"][j + 1],
     );
 }
+if(!campusEnabled){
 box(0, -0.25, 0, 180, 0.45, 180, "a2d490");
 for (let i = -16; i <= 16; i++) {
   for (let z of [-11, -15, 15]) tree(i * 2.45, z + Math.cos(i), 0.75 + 0.28 * Math.sin(i * 7 + z));
@@ -305,6 +308,7 @@ for (let i = -4; i <= 4; i++) box(0, 0.05, 10, 2.4, 0.02, 0.26, white).position.
 for (let z of [7.1, 13]) {
   box(0, 0.03, z, 110, 0.16, 1.7, "d5ded8");
   for (let i = -20; i <= 20; i++) box(i * 2, 0.12, z, 0.025, 0.01, 1.7, "abbdbd");
+}
 }
 const traffic = [];
 function vehicle(x, dir, medical, tone) {
@@ -335,6 +339,7 @@ function vehicle(x, dir, medical, tone) {
   }
   traffic.push({ car, x, dir });
 }
+if(!campusEnabled){
 for (let i = 0; i < 6; i++)
   vehicle(
     -34 + i * 14,
@@ -342,6 +347,7 @@ for (let i = 0; i < 6; i++)
     i % 3 === 0,
     [white, "f3bb54", "397daa", white, "ea8066", "438d8f"][i],
   );
+}
 function garden() {
   for (let j = 0; j < 14; j++) {
     let x = -11 - j * 1.4; if(x>-16.7)continue;
@@ -399,11 +405,13 @@ function garden() {
     }
   }
 }
+if(!campusEnabled){
 garden();
 box(0, 0.11, 0, 19.2, 0.38, 13.2, "99b4bd");
 for (let x = -9; x <= 9; x++)
   for (let z = -6; z <= 6; z++) surface("stone",x, 0.305, z, 0.987, 0.055, 0.987, (x + z) % 2 ? "e5edef" : "dfe9ec");
 for (let x of [-31, 11]) for (let z of [-5, -1, 3, 6]) tree(x, z, 1.15);
+}
 function wall(x, z, w, d, col, h = 1.65) {
   surface("stone",x, 0.33 + h / 2, z, w, h, d, white);
   box(x, 0.33 + h * 0.76, z, w + 0.015, h * 0.28, d + 0.015, col);
@@ -486,6 +494,7 @@ function bed(x,z){
     sculpt("tray","steel",x+s*.736,1.265,z,.063,.069,1.32,"b5cad4");
   }
 }
+if(!campusEnabled){
 wall(9.5, 0, 0.15, 13, mint, 0.85);
 wall(-9.5, 3.97, 0.15, 5, mint, 0.85);
 for (let x of [-6, 6]) wall(x, 6.45, 7, 0.14, mint, 0.52);
@@ -506,6 +515,7 @@ for (let x of [-8.7, 8.7]) {
       tube(x + k * 0.24, 1.14 + j * 0.38, 4.22, 0.18, 0.28, 0.18, [pink, white, mint][k + 1]);
 }
 merge();
+}
 const names = ["全科诊室", "检验科", "门诊药房", "住院病房"],
   colors = [blue, "997cce", mint, pink],
   prices = [3500, 4600, 3200, 5800],
@@ -716,7 +726,7 @@ const usedBackup=!decode(expectedPrimary)&&!!decode(readLocal(key+'-backup'));
 function recover(){
   return decode(readLocal(key)) || decode(readLocal(key+'-backup'));
 }
-let g = recover() || {
+let g = (!campusEnabled&&recover()) || {
   money: 28000,
   t: 0,
   done: 0,
@@ -1006,6 +1016,7 @@ function applyFit() {
 
 const motors = {};
 function mount(i, name, m) {
+  if(campusEnabled)return m;
   batch.pop();
   m.dynamic = true;
   // Compatibility mode draws the patient as one sprite. Keep the overhead
@@ -2084,14 +2095,14 @@ function staffLounge(){
   merge();tag("员工餐厅",-11.76,2,5.34);tag("洗手间",-14.61,2,5.34);
 }
 
-centers.forEach((_, i) => room(i));
-const receptionists = [-1, 1].map((i) => {
+if(!campusEnabled)centers.forEach((_, i) => room(i));
+const receptionists = campusEnabled?[]:[-1, 1].map((i) => {
   let m = human(mint, i + 4, true);
   m.position.set(i * 1.1, 0.34, 2.77);
   return m;
 });
-tag("挂号接待", 0, 2.2, 3.6);
-wingBase();staffLounge();
+if(!campusEnabled){tag("挂号接待", 0, 2.2, 3.6);
+wingBase();staffLounge()}
 let people = new Map();
 const seats = [];
 for (let j of [1, -1]) for (let z of [3.1, 4.8]) for (let x of [3.7, 4.65, 5.6]) seats.push({ x: x * j, z });
@@ -2967,7 +2978,7 @@ function tick(dt) {
   let day = Math.floor(g.t / 240);
   if (day > (g.day || 0)) settle(day);
 }
-if (!g.seq) {
+if (!campusEnabled&&!g.seq) {
   g.seq = 0;
   for (let j = 0; j < 220; j++) tick(0.1);
 }
@@ -3102,7 +3113,7 @@ for (let [n, l, fn] of [
 ])
   btn("zoom", n, "", fn).ariaLabel = l;
 function zoom(a) {
-  scale = Math.max(0.19, Math.min(1.7, scale * a));
+  scale = Math.max(0.19, Math.min(campusEnabled?3:1.7, scale * a));
   view();
 }
 let pause = btn("time", "pause", "", () => {
@@ -3127,6 +3138,7 @@ function writeLocal(k,raw) {
   }catch{return false}
 }
 function stalePage() {
+  if(campusEnabled)return false;
   if (!conflict && readLocal(key) !== expectedPrimary) {
     conflict = true;
     speed = 0;
@@ -3141,6 +3153,7 @@ globalThis.addEventListener?.("storage", e => {
   if (e.key === key || e.key === null) stalePage();
 });
 function save(){
+  if(campusEnabled)return campus?.save()??true;
   if (stalePage()) return false;
   const primary = expectedPrimary;
   const next = JSON.stringify(g);
@@ -4523,6 +4536,7 @@ function pair() {
 }
 function panTo(anchor, point) {
   const after = floorPick(point).pickedPoint;
+  if(campusEnabled){tx=Math.max(-24,Math.min(24,tx+anchor.x-after.x));tz=Math.max(-16,Math.min(17,tz+anchor.z-after.z));view();return}
   tx = Math.max(-31, Math.min(13, tx + anchor.x - after.x));
   tz = Math.max(-10, Math.min(10, tz + anchor.z - after.z));
   view();
@@ -4997,7 +5011,14 @@ function updateGoal() {
     (value === total ? "领取奖励" : value + " / " + total);
   goalButton.className = value === total ? "earned" : "";
 }
-btn("zoom", null, "西翼", () => focusWing()).style.color = "#008e83";
+if(!campusEnabled){
+  btn("zoom", null, "西翼", () => focusWing()).style.color = "#008e83";
+  if(typeof createCampus==="function")btn("zoom",null,"湖畔",()=>switchMap("lake")).style.color="#008e83";
+}
+function switchMap(name){
+  if(!save()||!writeLocal("tomorrow-map",name))return toast("请检查浏览器存储空间");
+  location.reload();
+}
 let poseTime = g.t-1;
 function animateStaff(dt) {
   for (let { car, x, dir } of traffic) car.position.x = ((x + 56 + dir * ((g.t * 2.45) % 84) + 84) % 84) - 42;
@@ -5154,9 +5175,13 @@ function frame() {
     }
   }
 }
+if(campusEnabled){
+  campus=createCampus();
+  frame=campus.frame;
+}
 if (soft)
   setInterval(() => {
     if (!document.hidden) frame();
   }, 40);
 else eng.runRenderLoop(frame);
-toast(loadedManually ? "已读取存档 · 点击右下角继续" : usedBackup ? "已从上次有效备份恢复进度" : "拖动浏览院区 · 点击房间管理", 4000);
+if(!campusEnabled)toast(loadedManually ? "已读取存档 · 点击右下角继续" : usedBackup ? "已从上次有效备份恢复进度" : "拖动浏览院区 · 点击房间管理", 4000);

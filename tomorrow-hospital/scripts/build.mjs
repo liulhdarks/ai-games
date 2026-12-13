@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmod, copyFile, readFile, mkdtemp, rename, rm } from "node:fs/promises";
+import { chmod, writeFile, copyFile, readFile, mkdtemp, rename, rm } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,13 +15,15 @@ const output = join(root, "dist");
 // Stage only deployable files. A failed copy or syntax check keeps the last build.
 const stage = await mkdtemp(join(root, ".build-"));
 try {
-  for (const name of ["index.html", "game.js"]) {
+  const page = await readFile(join(root,"src","index.html"),"utf8");
+  await writeFile(join(stage,"index.html"),page.replace("../vendor/babylonjs/babylon.js","babylon.js"));
+  for (const name of ["game.js", "campus.js"]) {
     await copyFile(join(root, "src", name), join(stage, name));
   }
   for (const name of ["babylon.js", "NOTICE.md", "license.md"]) {
     await copyFile(join(engine, name), join(stage, name));
   }
-  execFileSync(process.execPath, ["--check", join(stage, "game.js")], { stdio: "inherit" });
+  for (const script of ["game.js","campus.js"]) execFileSync(process.execPath, ["--check", join(stage, script)], { stdio: "inherit" });
   await chmod(stage, 0o755);
   await rm(output, { recursive: true, force: true });
   await rename(stage, output);
