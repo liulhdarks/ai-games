@@ -2,6 +2,13 @@
 
 Keep the existing private site and preserve saves in the tomorrow-1 namespace. Maintain an original contemporary hospital art direction, Chinese UI and one-thumb Android and iOS controls.
 
+## V15 · Wall editing and materials
+
+- Browser preview on a day 31 save covered a 25 m² shell enlarged by a full wall to 30 m², then by a local projection to 31 m². Inspect side grip visibility after dragging. The normal view includes textured desks, windows, diagnostic displays and sample racks.
+- The portrait architecture tests drive projected wall grips in Canvas and NullEngine. Check cancellation, local and full edits, undo, a blocked shrink, a 30 to 36 m² refit preserving equipment anchors, the ¥540 difference and portable save validation.
+- Profile tests check mesh size, normals and UV counts. Surface tests check deterministic texture variation. The equipment test locates the polymer housing and checks its inner bore vertices after material batching.
+- The controls use metre increments and fixed front entrances after door placement. Physical touchscreen performance, real GPU shader output and every possible wall junction require further visual testing.
+
 ## V14 · Floor plans, placement and sanitation
 
 - Browser preview with an existing day 31 campus covered the sanitation panel, a 6 × 6 room carved to 32 m² beside an existing clinic, a corridor entrance and an optometry station set to 19 degrees.

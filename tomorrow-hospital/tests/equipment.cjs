@@ -139,7 +139,7 @@ for (let type of [4,6,7,8,9,10,11]){
   equipment(4,{task:1,duration:2});
   sc.render();
   if(type===4){
-    const shell=meshes[4].find(m=>m.material.name===white);
+    const shell=meshes[4].find(m=>m.material.name==="polymer_"+white);
     const xyz=shell.getVerticesData("position");
     let profile=0;
     for(let j=0;j<xyz.length;j+=3){

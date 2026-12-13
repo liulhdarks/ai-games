@@ -49,6 +49,53 @@ function run(soft,checks){
     .replace('else eng.runRenderLoop(frame)','else frame()');
   eval(script+'\n'+checks);
 }
+// Drive projected wall grips at portrait resolution. The plot stays fixed while pulling.
+for(const soft of [true,false]){
+  data.clear();
+  run(soft,`
+    speed=0;g.p=[];g.arrival=10000;c.closest=()=>null;
+    function pull(r,delta,cancel=false){
+      assert(r);
+      const e={pointerId:7,clientX:r.x,clientY:r.y,target:c,preventDefault(){}};
+      const step=innerWidth/W*delta;
+      c.onpointerdown(e);
+      assert(drag?.run);
+      const end={...e,clientX:e.clientX+step*(r.vertical?Math.cos(az):Math.sin(az)),
+        clientY:e.clientY+step*.648*(r.vertical?-Math.sin(az):Math.cos(az))};
+      c.onpointermove(end);
+      if(cancel)c.onpointercancel(end);else c.onpointerup(end);
+    }
+    const right=()=>handles.find(r=>r.vertical&&r.out===1);
+    const rear=()=>handles.find(r=>!r.vertical&&r.out===-1);
+    launchPlan();wallInk=stroke([],[0,1],[5,6]);changeWallTool(1);
+    pull(right(),1,true);assert.equal(area(measure()),25);
+    pull(right(),1);assert.equal(area(measure()),30);
+    changeWallTool(2);pull(rear(),-1);assert.equal(area(measure()),31);
+    rewind();assert.equal(area(measure()),30);
+    changeWallTool(0);nextBuild();placeDoor(2);nextBuild();chooseKit(4);
+    layDevice(proposed(0,0,0),0);layDevice(proposed(3,0,1),1);layDevice(proposed(4,3,2),2);
+    const loc=anchors(draft);
+    stamp=-1000;construct();assert(!planner.open);
+    const money=g.money;refitPlan(4);changeWallTool(1);
+    pull(rear(),1);assert.equal(area(draft),30);assert(planNote.includes("设备"),planNote+" | "+JSON.stringify(handles));
+    pull(rear(),-1);assert.equal(area(draft),36);
+    assert.deepEqual(anchors(draft),loc);assert.equal(changeCost(),540);
+    changeWallTool(0);stamp=-1000;construct();assert(!planner.open);
+    assert.equal(g.money,money-540);assert.equal(area(planned(4)),36);
+    assert(readBackup(portableBackup()));
+    for(const name of Object.keys(moulds)){
+      const mesh=profile(name).data;
+      assert(mesh.positions.length>=300&&mesh.normals.every(Number.isFinite));
+      assert.equal(mesh.uvs.length*3,mesh.positions.length*2);
+    }
+    for(const name of ["steel","oak","weave","stone","glaze","polymer","monitor","sonar","shade"]){
+      const pixels=surfaceMap(name).data;
+      assert(new Set(pixels).size>4);
+    }
+    console.log(soft?"Canvas":"NullEngine","projected grips, refit, cancellation, materials and mesh UVs passed");
+  `);
+}
+
 // Exercise the V14 building tools on the same portable state in both renderers.
 for(const soft of [true,false]){
   data.clear();

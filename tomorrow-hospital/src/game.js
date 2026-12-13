@@ -69,7 +69,139 @@ let batch = [],
 // orthographic canvas fallback. Each pair is radius, distance along the bore.
 const gantryProfile = [[.71,-.38],[1.01,-.38],[1.08,-.31],[1.08,.31],
   [1.01,.38],[.71,.38],[.65,.32],[.65,-.32],[.71,-.38]];
-function shape(k, x, y, z, w, h, d, col, parent) {
+// Shared offline texture recipes. All UVs are generated with the mesh.
+const finishes=new Map(),surfaceMaps=new Map(),profiles=new Map();
+function surfaceMap(kind){
+  if(surfaceMaps.has(kind))return surfaceMaps.get(kind);
+  const n=128,data=new Uint8Array(n*n*4);
+  let seed=92197;
+  const noise=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+    const u=x/n,v=y/n,grain=noise()-.5;
+    let value=239+grain*9,r=1,g=1,b=1;
+    if(kind==="oak"){
+      const wave=2*Math.sin(u*6.28)+1.4*Math.cos(u*12.56+y*.15);
+      value=221+13*Math.sin(y*.62+wave)+8*Math.sin(y*1.72+wave*2)+grain*25;
+      if(y%32===0)value-=23;
+      g=.97;b=.91;
+    }else if(kind==="weave"){
+      value=224+grain*24+14*Math.sin(x*1.57)*Math.cos(y*1.57)+8*Math.sin((x+y)*.38);
+    }else if(kind==="steel"){
+      value=201+grain*17+29*Math.sin(v*6.28)+14*Math.cos(v*18.85)+7*Math.sin(y*7);
+      r=.94;g=.98;
+    }else if(kind==="stone"){
+      value=242+grain*13-(noise()<.032?48:0);
+      if(x<2||y<2)value=200;
+      if(x===2||y===2)value=255;
+    }else if(kind==="glaze"){
+      value=193+32*v+15*Math.sin(6.28*(u+.3*v));
+      if((x+y*.52)%112<19)value+=28;
+      r=.86;g=.97;b=1.1;
+    }else if(kind==="polymer"){
+      value=233+grain*9+14*Math.cos(u*6.28)*Math.sin(v*3.14);
+    }else if(kind==="monitor"||kind==="sonar"){
+      value=1;r=13;g=35;b=52;
+      if(x%12===0||y%12===0){g=58;b=71}
+      if(kind==="sonar"){
+        const radius=Math.hypot(x-64,y-10);
+        if(Math.abs(x-64)<(y-8)*.62&&radius<105){
+          r=g=b=43+noise()*95+38*Math.sin(radius*.24+Math.sin(x*.2));
+          if(Math.hypot(x-61,y-72)<19)r=g=b=26+noise()*29;
+        }
+      }else{
+        const t=x%43;
+        const ecg=53+Math.sin(.29*x)*3-31*Math.exp(-((t-21)**2)/3)+15*Math.exp(-((t-24)**2)/4);
+        if(Math.abs(y-ecg)<2.5){r=92;g=248;b=175}
+        if(Math.abs(y-88-6*Math.sin(x*.15))<2){r=64;g=192;b=255}
+        if(y>8&&y<16&&x>8&&x<75&&x%22<16){r=110;g=210;b=232}
+      }
+    }
+    if(kind==="shade"){r=.09;g=.21;b=.29}
+    const i=(y*n+x)*4;
+    data[i]=Math.min(255,value*r);data[i+1]=Math.min(255,value*g);data[i+2]=Math.min(255,value*b);data[i+3]=kind==="shade"?Math.round(78*Math.max(0,1-(2*u-1)**2-(2*v-1)**2)**1.5):255;
+  }
+  const map={data};
+  if(soft&&typeof ImageData!=="undefined"){
+    map.canvas=document.createElement("canvas");map.canvas.width=map.canvas.height=n;
+    map.canvas.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(data.buffer),n,n),0,0);
+  }else if(!soft&&!(eng instanceof B.NullEngine)){
+    map.texture=B.RawTexture.CreateRGBATexture(data,n,n,sc,true,false,B.Texture.TRILINEAR_SAMPLINGMODE);
+    map.texture.anisotropicFilteringLevel=4;
+  }
+  surfaceMaps.set(kind,map);return map;
+}
+function finish(m,kind){
+  m.finish=kind;
+  if(soft)return m;
+  const key=kind+"_"+m.material.name;
+  if(!finishes.has(key)){
+    const a=new B.StandardMaterial(key,sc),map=surfaceMap(kind);
+    a.diffuseColor=m.material.diffuseColor.clone();
+    const spec=({steel:.64,polymer:.23,oak:.14,weave:.045,glaze:.52,stone:.12})[kind]??.08;
+    a.specularColor=new B.Color3(spec,spec,spec);
+    a.specularPower=kind==="steel"?54:kind==="weave"?8:28;
+    if(map.texture)a.diffuseTexture=map.texture;
+    if(kind==="shade"){
+      if(map.texture)map.texture.hasAlpha=true;
+      a.useAlphaFromDiffuseTexture=true;a.transparencyMode=B.Material.MATERIAL_ALPHABLEND;
+      a.disableLighting=true;a.emissiveColor=new B.Color3(.045,.095,.14);
+    }
+    if(kind==="monitor"||kind==="sonar"){
+      a.disableLighting=true;a.emissiveColor=B.Color3.White();a.emissiveTexture=map.texture||null;a.diffuseTexture=null;
+    }
+    a.backFaceCulling=false;a.freeze();finishes.set(key,a);
+  }
+  m.material=finishes.get(key);return m;
+}
+// Continuous superelliptic cross sections. Height, width, depth, setback.
+const moulds={
+  casing:[[-.5,.84,.83,0],[-.46,.96,.96,0],[-.37,1,1,0],[.34,1,1,0],[.45,.966,.955,0],[.5,.85,.83,0]],
+  cushion:[[-.5,.75,.77,0],[-.38,.94,.94,0],[-.12,1,1,0],[.24,.98,.96,0],[.43,.86,.84,0],[.5,.57,.58,0]],
+  chair:[[-.5,.76,.7,.12],[-.38,.91,.85,.12],[-.12,.93,.96,.045],[.15,1,.92,-.03],[.38,.97,.8,-.10],[.49,.8,.61,-.14],[.5,.61,.42,-.15]],
+  console:[[-.5,.76,.68,0],[-.42,.81,.71,0],[-.17,.85,.76,0],[.1,.96,.94,.012],[.31,1,1,0],[.43,.96,.89,-.04],[.5,.81,.79,-.06]],
+  tray:[[-.5,.89,.89,0],[-.28,.98,.98,0],[.12,1,1,0],[.38,.982,.976,0],[.5,.93,.92,0]],
+  pedestal:[[-.5,.86,.83,0],[-.43,1,1,0],[-.32,.83,.81,0],[-.24,.49,.51,0],[.23,.38,.45,-.08],[.44,.68,.76,0],[.5,.75,.8,0]]
+};
+function profile(name){
+  if(profiles.has(name))return profiles.get(name);
+  const count=24,rows=moulds[name],rings=[],positions=[],indices=[],uvs=[],normals=[];
+  const exponent=name==="pedestal" ? .69:name==="cushion"||name==="chair" ? .46:.25;
+  const power=x=>Math.sign(x)*Math.pow(Math.abs(x),exponent);
+  for(const [y,w,d,z] of rows){
+    const ring=[];
+    for(let i=0;i<count;i++){
+      const a=i*2*Math.PI/count,x=.5*w*power(Math.cos(a)),v=z+.5*d*power(Math.sin(a));
+      ring.push([x,y,v]);positions.push(x,y,v);uvs.push(x+.5,.5+v+y*.32);
+    }
+    rings.push(ring);
+  }
+  for(let j=1;j<rows.length;j++)for(let i=0;i<count;i++){
+    const a=(j-1)*count+i,b=(j-1)*count+(i+1)%count;
+    indices.push(a,b,a+count,b,b+count,a+count);
+  }
+  const top=(rows.length-1)*count;
+  for(let i=1;i<count-1;i++)indices.push(0,i+1,i,top,top+i,top+i+1);
+  B.VertexData.ComputeNormals(positions,indices,normals);
+  const data=new B.VertexData();
+  Object.assign(data,{positions,indices,normals,uvs});
+  const result={rings,data};profiles.set(name,result);return result;
+}
+function sculpt(name,kind,x,y,z,w,h,d,col){
+  return finish(shape(4,x,y,z,w,h,d,col,null,name),kind);
+}
+function surface(kind,...args){return finish(box(...args),kind)}
+function contact(x,z,w,d){
+  const m=surface("shade",x+.035,.389,z+.04,w,.004,d,"173142");
+  m.isPickable=false;
+}
+function monitor(x,y,z,w,h,kind="monitor"){
+  sculpt("casing","steel",x,y,z,w,h,.105,"254056");
+  surface(kind,x,y,z+.058,w*.88,h*.79,.016,"ffffff");
+  orb(x-w*.34,y-h*.45,z+.056,.035,.021,.016,"54efbd");
+}
+
+
+function shape(k, x, y, z, w, h, d, col, parent, mould) {
   let m = soft
     ? {
         position: new V(),
@@ -83,6 +215,7 @@ function shape(k, x, y, z, w, h, d, col, parent) {
           return this.dead || this.parent?.isDisposed();
         },
       }
+    : k === 4 ? new B.Mesh(mould,sc)
     : k === 3
       ? B.MeshBuilder.CreateLathe("gantry", {
           shape: gantryProfile.map(([r,z])=>new V(r,z,0)),
@@ -93,6 +226,10 @@ function shape(k, x, y, z, w, h, d, col, parent) {
       : k == 1
         ? B.MeshBuilder.CreateSphere("", { segments: 5 }, sc)
         : B.MeshBuilder.CreateCylinder("", { tessellation: 12 }, sc);
+  if(k===4){
+    m.mould=mould;
+    if(!soft)profile(mould).data.applyToMesh(m);
+  }
   if (!mats[col]) {
     let a = (mats[col] = new B.StandardMaterial(col, sc));
     a.diffuseColor = B.Color3.FromHexString("#" + col);
@@ -265,46 +402,54 @@ function garden() {
 garden();
 box(0, 0.11, 0, 19.2, 0.38, 13.2, "99b4bd");
 for (let x = -9; x <= 9; x++)
-  for (let z = -6; z <= 6; z++) box(x, 0.305, z, 0.987, 0.055, 0.987, (x + z) % 2 ? "e5edef" : "dfe9ec");
+  for (let z = -6; z <= 6; z++) surface("stone",x, 0.305, z, 0.987, 0.055, 0.987, (x + z) % 2 ? "e5edef" : "dfe9ec");
 for (let x of [-31, 11]) for (let z of [-5, -1, 3, 6]) tree(x, z, 1.15);
 function wall(x, z, w, d, col, h = 1.65) {
-  box(x, 0.33 + h / 2, z, w, h, d, white);
+  surface("stone",x, 0.33 + h / 2, z, w, h, d, white);
   box(x, 0.33 + h * 0.76, z, w + 0.015, h * 0.28, d + 0.015, col);
-  box(x, 0.33 + h, z, w + 0.06, 0.09, d + 0.06, "a8bdc6");
-  box(x, 0.46, z, w + 0.02, 0.22, d + 0.02, "b5cdd5");
+  surface("steel",x, 0.33 + h, z, w + 0.06, 0.09, d + 0.06, "a8bdc6");
+  surface("steel",x, 0.46, z, w + 0.02, 0.22, d + 0.02, "aabdc8");
+  if(h>1.4){
+    const horizontal=w>d;
+    surface("oak",x,.99,z,horizontal?w:.225,.094,horizontal ? .225:d,"d7af87");
+    surface("steel",x,.92,z,horizontal?w:.192,.043,horizontal ? .192:d,"879cad");
+  }
 }
 function chair(x, z, col = blue, f = 1) {
-  orb(x + 0.055, 0.356, z + 0.06, 0.97, 0.025, 0.85, "afc3cb");
+  contact(x,z,1.16,1.02);
   for (let i of [-1, 1]) {
     box(x + i * 0.24, 0.55, z, 0.075, 0.39, 0.52, ink);
-    box(x + i * 0.35, 0.9, z, 0.074, 0.13, 0.58, ink);
+    sculpt("tray","steel",x + i * 0.35, 0.9, z, 0.074, 0.13, 0.58, ink);
   }
   box(x, 0.68, z, 0.68, 0.09, 0.48, ink);
   // Leave space for the shins and give the short-legged rig a foot rail.
-  box(x, 0.8, z - f*.058, 0.79, 0.2, 0.626, col);
+  sculpt("cushion","weave",x, 0.8, z - f*.058, 0.79, 0.2, 0.626, col);
   box(x, 0.596, z+f*.436, .61,.072,.32,ink);
   for(const side of [-1,1])box(x+.233*side,.591,z+f*.294,.055,.071,.21,ink);
-  box(x, 1.03, z - 0.33 * f, 0.79, 0.58, 0.15, col);
+  const back=sculpt("chair","weave",x,1.065,z-.33*f,.8,.665,.17,col);
+  if(f<0)back.rotation.y=Math.PI;
+}
+function keyboard(x,z){
+  sculpt("tray","polymer",x,1.401,z+.273,.64,.052,.204,"e5ebee");
+  for(let j=0;j<3;j++)box(x,1.432,z+.211+j*.06,.55,.008,.032,"728999");
+  orb(x-.433,1.41,z+.29,.116,.07,.164,"dce7e9");
 }
 function desk(x, z, col) {
-  box(x + 0.09, 0.391, z + 0.07, 2.22, 0.018, 1.04, "b1c6ce");
+  contact(x,z,2.92,1.46);
   box(x, 0.8, z + 0.435, 1.95, 0.55, 0.034, col);
   for (let j of [-1, 0, 1]) box(x + 0.68 + j * 0.13, 0.85, z + 0.46, 0.04, 0.52, 0.025, white);
   box(x, 0.53, z + 0.45, 2.04, 0.07, 0.024, ink);
-  box(x, 0.81, z, 2.05, 0.95, 0.86, col);
-  box(x, 1.31, z, 2.16, 0.11, 0.96, wood);
+  sculpt("casing","polymer",x,.81,z,2.05,.95,.86,col);
+  sculpt("tray","oak",x, 1.31, z, 2.16, 0.11, 0.96, wood);
   box(x, 1.5, z, 0.12, 0.35, 0.12, ink);
-  box(x, 1.78, z, 0.8, 0.49, 0.09, dark);
-  box(x, 1.78, z + 0.05, 0.71, 0.38, 0.01, glass);
-  box(x, 1.4, z + 0.27, 0.68, 0.06, 0.19, white);
-  for (let j = 0; j < 3; j++)
-    box(x - 0.1, 1.68 + j * 0.085, z + 0.064, 0.26 + j * 0.053, 0.026, 0.014, white);
-  box(x + 0.208, 1.785, z + 0.064, 0.148, 0.216, 0.016, mint);
+  monitor(x,1.78,z,.8,.49);
+  keyboard(x,z);
   tube(x - 0.8, 1.48, z, 0.218, 0.27, 0.218, white);
   orb(x - 0.8, 1.62, z, 0.18, 0.033, 0.18, "78482d");
 }
 function shelf(x, z) {
-  box(x, 1.28, z, 1.35, 1.9, 0.45, white);
+  sculpt("casing","polymer",x,1.28,z,1.35,1.9,.45,white);
+  for(const side of [-1,1])surface("steel",x+side*.63,1.27,z+.238,.044,1.75,.04,"bccdd1");
   for (let j = 0; j < 3; j++) {
     box(x, 1.2 + j * 0.39, z + 0.23, 1.22, 0.33, 0.07, ink);
     for (let i = -2; i <= 2; i++)
@@ -319,12 +464,24 @@ function shelf(x, z) {
       );
   }
 }
-function bed(x, z) {
-  box(x, 0.62, z, 1.28, 0.54, 2.54, ink);
-  box(x, 0.96, z, 1.46, 0.35, 2.65, white);
-  box(x, 1.15, z + 0.34, 1.48, 0.19, 1.86, "73c4d9");
-  orb(x, 1.19, z - 0.86, 1.19, 0.28, 0.59, "fffaf2");
-  for (let j of [-1, 1]) box(x, 1, z + j * 1.32, 1.49, 0.82, 0.12, white);
+function bed(x,z){
+  contact(x,z,1.97,3.14);
+  for(const side of [-1,1])for(const t of [-1,1]){
+    orb(x+side*.49,.455,z+t*.92,.17,.205,.205,"425869");
+    tube(x+side*.49,.59,z+t*.92,.085,.22,.085,"b2c2ca");
+  }
+  sculpt("pedestal","steel",x,.69,z,1.24,.43,2.34,"8da5b3");
+  sculpt("tray","polymer",x,.871,z,1.52,.18,2.72,white);
+  sculpt("cushion","weave",x,1.012,z,1.44,.264,2.63,"faf8ed");
+  sculpt("cushion","weave",x,1.15,z+.34,1.47,.19,1.89,"68bdce");
+  sculpt("tray","weave",x,1.237,z-.39,1.33,.045,.19,"c1e5e8");
+  sculpt("cushion","weave",x,1.194,z-.87,1.19,.29,.59,"fffaf2");
+  for(const s of [-1,1]){
+    sculpt("chair","polymer",x,1.005,z+s*1.32,1.49,.78,.125,white);
+    sculpt("tray","polymer",x,1.24,z+s*1.393,.67,.10,.027,"6c9eb0");
+    for(const t of [-1,1])tube(x+s*.736,1.075,z+t*.61,.052,.38,.052,white);
+    sculpt("tray","steel",x+s*.736,1.265,z,.063,.069,1.32,"b5cad4");
+  }
 }
 wall(9.5, 0, 0.15, 13, mint, 0.85);
 wall(-9.5, 3.97, 0.15, 5, mint, 0.85);
@@ -615,7 +772,8 @@ function cross(x, y, z, col, s) {
   box(x, y, z + 0.01, 0.31 * s, s, 0.05, col);
 }
 function windowPane(x, z, w) {
-  box(x, 1.73, z, w, 1.55, 0.12, "85cddd");
+  surface("glaze",x,1.73,z,w,1.55,.12,"99d5e3");
+  for(let j=0;j<4;j++)surface("steel",x,2.36-j*.095,z+.082,w,.038,.074,"dfedef");
   for (let j of [-1, 0, 1]) box(x + (j * w) / 2, 1.73, z + 0.09, 0.08, 1.65, 0.12, white);
   for (let j of [-1, 1]) box(x, 1.73 + 0.76 * j, z + 0.09, w + 0.15, 0.09, 0.12, white);
   box(x, 1, z + 0.18, w + 0.21, 0.11, 0.36, wood);
@@ -1030,6 +1188,7 @@ function attend(m, p, dt) {
 
 // Individual secondary devices have their own metres and visual identity.
 function supportUnit(r,x,z,col){
+  contact(x,z,1.06,.91);
   const wheel=(x,z)=>orb(x,.43,z,.14,.14,.13,dark);
   if(r===3){
     tube(x,1.36,z,.057,2.0,.057,ink);
@@ -1062,8 +1221,8 @@ function supportUnit(r,x,z,col){
     return;
   }
   for(const s of [-1,1])for(const t of [-1,1])wheel(x+s*.284,z+t*.231);
-  box(x,.79,z,.67,.62,.5,white);
-  box(x,1.12,z,.8,.095,.63,col);
+  sculpt("casing","polymer",x,.79,z,.67,.62,.5,white);
+  sculpt("tray","steel",x,1.12,z,.8,.095,.63,col);
   for(let j=0;j<2;j++)box(x,.7+j*.21,z+.258,.32,.037,.04,ink);
   if(r===1){
     tube(x,1.35,z,.61,.37,.61,white);
@@ -1091,13 +1250,13 @@ function supportUnit(r,x,z,col){
   }
 }
 function clinicalDesk(x,z,col) {
-  box(x,.82,z,1.81,.91,.77,col);
-  box(x,1.31,z,1.9,.091,.87,wood);
+  contact(x,z,2.37,1.29);
+  sculpt("casing","polymer",x,.82,z,1.81,.91,.77,col);
+  sculpt("tray","oak",x,1.31,z,1.9,.091,.87,wood);
   for(let k=-1;k<=1;k++)box(x+k*.42,.81,z+.39,.34,.52,.028,white);
   box(x,1.5,z,.12,.31,.1,ink);
-  box(x,1.77,z,.82,.46,.088,dark);
-  box(x,1.77,z+.05,.73,.37,.02,glass);
-  box(x,1.39,z+.264,.58,.04,.19,white);
+  monitor(x,1.77,z,.82,.46);
+  keyboard(x,z);
   for(const a of [-1,1])box(x+.61,1.408+a*.039,z+.04,.32,.05,.36,a>0?white:ink);
 }
 // Rotate geometry, active device parts and treatment poses about one pivot.
@@ -1125,6 +1284,17 @@ function spinGroup(d,id,start,i){
   }
 }
 
+function labSampleRack(x,z,y){
+  const start=batch.length;
+  sculpt("tray","steel",x,y,z,.947,.11,.43,"526b80");
+  for(let j=-2;j<=2;j++){
+    const u=x+j*.168;
+    tube(u,y+.176,z,.113,.275,.113,"c5e3ed");
+    tube(u,y+.16,z,.116,.088,.116,"fff9ed");
+    tube(u,y+.331,z,.129,.091,.129,["ad70cb","f59662","4ea7da","f19283","28ada2"][j+2]);
+  }
+  if(soft)for(const m of batch.slice(start))m.labPart=true;
+}
 function manualStation(i,d){
   let from=batch.length;
   const r=d.type,col=colors[r],{x,z,sx,sz,cx,cz,back}=anchors(d);
@@ -1138,9 +1308,10 @@ function manualStation(i,d){
   if(d.parts[1]){
   if(r===0)bed(sx,sz+1.53);
   else if(r===1){
-    box(sx,1.02,sz+1,1.62,1.28,1.39,white);
-    box(sx,1.54,sz+1.7,1.35,.17,.046,glass);
-    for(let j=-1;j<2;j++)tube(sx+j*.28,1.83,sz+1,.17,.39,.17,j?mint:pink);
+    sculpt("console","polymer",sx,1.02,sz+1,1.62,1.28,1.39,white);
+    surface("glaze",sx,1.54,sz+1.7,1.35,.17,.046,glass);
+    labSampleRack(sx,sz+1.14,1.69);
+    monitor(sx,1.16,sz+1.69,.66,.34);
   }else if(r===2)shelf(sx,sz+.38);
   else if(r===5)childToy(sx,sz-.5);
   else if(r===7){
@@ -1162,7 +1333,7 @@ function clinicWindow(x,z,w,col) {
   for(let j=0;j<count;j++){
     const a=x-w/2+.36+span*(j+.5);
     box(a,2.05,z+.082,span-.06,1.05,.04,white);
-    box(a,2.05,z+.112,span-.16,.92,.028,"86c4d6");
+    surface("glaze",a,2.05,z+.112,span-.16,.92,.028,"86c4d6");
     box(a,2.34,z+.13,span-.16,.18,.018,"a9dce8");
     box(a,1.52,z+.119,span-.04,.06,.14,wood);
   }
@@ -1182,8 +1353,15 @@ function specialtyStation(i,r,col,x,z,a,b,manual){
     bed(b, z + 1.88);
   } else if (r === 4) {
     const width=manual?1.86:2.16;
-    box(a, 0.7, z + 1.46, width, 0.62, 1.2, white);
+    contact(a,z+1.68,width*1.24,2.58);
+    for(const side of [-1,1]){
+      const x=a+side*width*.382;
+      sculpt("casing","steel",x,1.77,z+1.821,.265,.47,.066,"486079");
+      for(const t of [-1,0,1])orb(x,1.77+t*.096,z+1.865,.049,.049,.024,t===1?"89e0bd":white);
+    }
+    sculpt("console","polymer",a, 0.7, z + 1.46, width, 0.62, 1.2, white);
     const ring=shape(3,a,1.63,z+1.4,width,0.76,width,white);
+    finish(ring,"polymer");
     if(manual&&!soft)ring.scaling.setAll(width/2.16);
     if (!soft) {
       const bezel = B.MeshBuilder.CreateTorus("rim", {diameter:1.48*width/2.16,thickness:.09,tessellation:48},sc);
@@ -1193,14 +1371,14 @@ function specialtyStation(i,r,col,x,z,a,b,manual){
       batch.push(bezel);
     }
     mount(i, "beacon", orb(a+0.74, 1.63, z+1.91, 0.21, 0.21, 0.12, "ffdc84"));
-    box(a,0.68,z+2.39,0.68,0.69,0.87,ink).ctSupport=true;
-    box(a,0.48,z+2.39,0.91,0.2,1.1,white).ctSupport=true;
-    mount(i, "bed", box(a, 1.14, z + 2.24, 0.99, 0.24, 1.72, "62b5dc"));
+    sculpt("pedestal","steel",a,0.68,z+2.39,0.68,0.69,0.87,ink).ctSupport=true;
+    sculpt("tray","polymer",a,0.48,z+2.39,0.91,0.2,1.1,white).ctSupport=true;
+    mount(i, "bed", sculpt("cushion","weave",a, 1.14, z + 2.24, 0.99, 0.24, 1.72, "62b5dc"));
     if(!manual)desk(b, z + 2.1, col);
   } else if (r === 6) {
     chair(a, z + 2.3, mint);
-    box(a, 1.18, z + 1.83, 0.8, 0.94, 0.26, mint);
-    box(a, 0.88, z + 2.95, 0.65, 0.16, 0.84, white);
+    sculpt("chair","weave",a, 1.18, z + 1.83, 0.8, 0.94, 0.26, mint);
+    sculpt("tray","polymer",a, 0.88, z + 2.95, 0.65, 0.16, 0.84, white);
     tube(a - 0.7, 1.45, z + 1.8, 0.1, 2.2, 0.1, ink);
     mount(i, "arm", box(a - 0.3, 2.52, z + 1.8, 0.89, 0.09, 0.12, white));
     mount(i, "link", box(a,2.52,z+2.09,0.11,0.1,0.64,white));
@@ -1209,35 +1387,24 @@ function specialtyStation(i,r,col,x,z,a,b,manual){
   } else if (r === 7) {
     for (let k of [-0.406, 0.406]) {
       for (let l of [1, 3]) tube(a + k, 0.84, z + l, 0.09, 0.81, 0.09, ink);
-      box(a + k, 1.226, z + 2, 0.095, 0.085, 2.2, wood);
+      sculpt("tray","oak",a + k, 1.226, z + 2, 0.095, 0.085, 2.2, wood);
     }
-    box(a, 0.42, z + 2, 1.48, 0.08, 2.55, mint);
+    sculpt("tray","weave",a, 0.42, z + 2, 1.48, 0.08, 2.55, mint);
     if(!manual)orb(b, 0.98, z + 1.33, 1.2, 1.2, 1.2, pink);
     if(!manual)orb(b + 0.53, 0.8, z + 2.23, 0.85, 0.85, 0.85, blue);
   } else if (r >= 8) {
     if(!manual)desk(b, z + 2.1, col);
     if (r === 8) {
       chair(a, z + 2.55, blue);
-      box(a, 1.69, z + 0.82, 1.55, 1.05, 0.13, ink);
-      box(a, 1.69, z + 0.9, 1.38, 0.86, 0.06, dark);
-      for (let j = -9; j <= 9; j++)
-        box(
-          a + j * 0.064,
-          1.67 + [0, 0.07, 0.22, -0.19, 0.03, 0][(j + 12) % 6],
-          z + 0.96,
-          0.072,
-          0.085,
-          0.05,
-          "68f2ae",
-        );
+      monitor(a,1.69,z+.85,1.55,1.05);
       mount(i, "cursor", box(a, 1.68, z + 0.985, 0.026, 0.75, 0.025, white));
       tube(a, 0.94, z + 0.82, 0.12, 1.08, 0.12, ink);
     }
     if (r === 9) {
       chair(a, z + 2.47, "886da5", -1);
       mount(i,"focus",box(a,1.78,z+1.72,0.19,0.39,0.11,mint));
-      box(a, 1.35, z + 1.46, 1.52, 0.1, 0.7, wood);
-      box(a, 1.63, z + 1.46, 0.27, 0.56, 0.25, white);
+      sculpt("tray","oak",a, 1.35, z + 1.46, 1.52, 0.1, 0.7, wood);
+      sculpt("pedestal","polymer",a, 1.63, z + 1.46, 0.27, 0.56, 0.25, white);
       for (let j of [-1, 1]) {
         tube(a + j * 0.235, 1.88, z + 1.5, 0.47, 0.38, 0.47, ink).rotation.x = Math.PI / 2;
         tube(a + j * 0.235, 1.88, z + 1.72, 0.25, 0.09, 0.25, glass).rotation.x = Math.PI / 2;
@@ -1251,9 +1418,8 @@ function specialtyStation(i,r,col,x,z,a,b,manual){
       mount(i,"probeArm",box(a+0.45,2.27,z+2.08,0.68,0.09,0.1,white));
       mount(i,"probe",tube(a+0.15,2.07,z+2.08,0.16,0.42,0.16,mint));
       mount(i,"echo",box(x+0.18,1.95,z+2.33,0.035,0.43,0.028,white));
-      box(x, 1.04, z + 2.2, 0.62, 1.25, 0.67, white);
-      box(x, 1.95, z + 2.2, 0.83, 0.64, 0.14, ink);
-      orb(x, 1.94, z + 2.29, 0.52, 0.45, 0.05, "80c9d0");
+      sculpt("console","polymer",x,1.04,z+2.2,.62,1.25,.67,white);
+      monitor(x,1.95,z+2.2,.83,.64,"sonar");
     }
     if (r === 11) {
       chair(a, z + 2.33, "f5ae56", -1);
@@ -1262,7 +1428,7 @@ function specialtyStation(i,r,col,x,z,a,b,manual){
         orb(a + j * 0.55, 2.05, z + 1.25, 0.42, 0.42, 0.42, white);
         mount(i,j<0?"leftLamp":"rightLamp",orb(a+j*0.55,2.05,z+1.44,0.29,0.28,0.14,"ffe47d"));
       }
-      box(a, 1.1, z + 0.79, 1.4, 1.4, 0.41, col);
+      sculpt("console","polymer",a, 1.1, z + 0.79, 1.4, 1.4, 0.41, col);
       cross(a, 1.3, z + 1.05, white, 0.6);
     }
   } else {
@@ -1327,9 +1493,8 @@ function west(i) {
     door = doorX(i);
   const shade=["cce3f7","d9d8ed","bbead9","f9dbcf","c9e3f8","ffedc9",
     "cfeeee","deecc6","ffded9","e4ddf9","cbefea","ffebc9"][r];
-  if(!d.rows)box(x,.342,z+h/2,w,.06,h,shade);
-  else for(let u=0;u<w;u++)for(let v=0;v<h;v++)if(tile(d,u,v))
-    box(cellX(d,u),.342,z+v+.5,.998,.06,.998,shade);
+  for(let u=0;u<w;u++)for(let v=0;v<h;v++)if(tile(d,u,v))
+    surface("stone",cellX(d,u),.342,z+v+.5,.998,.06,.998,shade);
   if(i===3)wallSet(d,new Set(),col);
   markPlaces(i, col);
   mount(i, "status", box(door + 0.68, 1.76, -1.2, 0.15, 0.15, 0.21, blue));
@@ -1345,12 +1510,12 @@ function west(i) {
   meshes[i] = merge();
   if(i>=4)rebuildWalls();
   if (!nodes[i]) nodes[i] = tag("", x, 2.85, z + 0.7);
-  else tags.find(t=>t.el===nodes[i]).z=z+.7;
+  else Object.assign(tags.find(t=>t.el===nodes[i]),{x,z:z+.7});
 }
 function wingBase() {
   box(-20, 0.07, -3.1, 21, 0.48, 9.2, "97abb3");
   for (let j = 0; j < 21; j++) {
-    box(-10 - j, 0.313, 0.02, 0.98, 0.035, 2.86, "e4ebec");
+    surface("stone",-10 - j, 0.313, 0.02, 0.98, 0.035, 2.86, "e4ebec");
     box(-10 - j, 0.344, 0.66, 0.92, 0.025, 0.09, mint);
   }
   wall(-30.45, -3.1, 0.15, 9.1, mint, 0.85);
@@ -1396,9 +1561,11 @@ function room(i) {
     unmount(i);
     if(g.annex)return west(i);
   }
-  box(x, 0.345, -3.8, 4.54, 0.05, 5.26, r < 0 ? "c1d8d5" : ["c1e0f4", "ded8f3", "bce7df", "f9dbcf"][r]);
+  surface("stone",x, 0.345, -3.8, 4.54, 0.05, 5.26, r < 0 ? "c1d8d5" : ["c1e0f4", "ded8f3", "bce7df", "f9dbcf"][r]);
+  const panelStart=batch.length;
   wall(x, -6.43, 4.62, 0.16, col, 2.35);
   // Keep the rear glazing attached to its wall when a plot is rebuilt.
+  if(soft)for(const m of batch.slice(panelStart))m.backPanel=true;
   windowPane(x + 0.2, -6.22, 1.9);
   box(x + 1.72, 2.17, -6.19, 0.78, 0.77, 0.09, colors[i]);
   cross(x + 1.72, 2.17, -6.12, white, 0.51);
@@ -1428,14 +1595,15 @@ function room(i) {
         chair(x - 1.5, -2.1, col, -1);
       }
       if (r === 1) {
-        box(x + 1.51, 1.08, -3.52, 1.2, 1.47, 2.4, white);
-        box(x + 1.51, 1.86, -3.82, 1.13, 0.14, 1.52, ink);
-        for (let k = -1; k <= 1; k++) tube(x + 1.49 + k * 0.27, 2, -3.56, 0.2, 0.45, 0.2, pink);
+        sculpt("console","polymer",x + 1.51, 1.08, -3.52, 1.2, 1.47, 2.4, white);
+        monitor(x+1.51,1.41,-2.38,.78,.49);
+        sculpt("tray","steel",x + 1.51, 1.86, -3.82, 1.13, 0.14, 1.52, ink);
+        labSampleRack(x+1.51,-3.56,1.96);
       }
       if (r === 2) {
         shelf(x + 0.16, -5.98);
         shelf(x + 1.55, -4.86);
-        box(x + 1.45, 0.89, -3.64, 1.52, 1, 0.87, white);
+        sculpt("casing","polymer",x + 1.45, 0.89, -3.64, 1.52, 1, 0.87, white);
       }
     }
     staff[i] = human(white, i + 2, true);
@@ -3223,9 +3391,110 @@ function measure(ink=wallInk){
   if(!Array.from({length:w},(_,x)=>doorSlot(shape,x)).some(Boolean))
     return {error:"靠走廊一侧需连续 3 格设置入口"};
   const left=draft.hall?0:origin+l;
-  if(!draft.hall&&!available({left,w}))return {error:"与已建科室重叠，请换一片空地"};
+  if(!draft.hall&&!openColumn(left,w))return {error:"与已建科室重叠，请换一片空地"};
   return {left,w,h,...(area(shape)===w*h?{}:{rows:shape.rows})};
 }
+// Wall tools operate on a fixed plot, so the camera and furnishings stay put.
+let wallTool=0,handles=[];
+function changeWallTool(n){
+  if(n&&phaseBuild&&!wallTool){
+    const middle=Math.floor((8-draft.w)/2);
+    let gap=0;
+    while(gap<8-draft.w&&openColumn(draft.left-gap-1))gap++;
+    let right=0;
+    while(right<8-draft.w&&openColumn(draft.left+draft.w+right))right++;
+    origin=draft.hall?0:Math.max(0,Math.min(12,draft.left-Math.min(gap,Math.max(middle,8-draft.w-right))));
+  }
+  if(!n&&phaseBuild&&remodel<0){
+    wallInk=wallOutline();
+  }
+  wallTool=n;pointStart=null;brushMode=false;planNote="";redraw();
+}
+function openColumn(x,w=1){
+  return x>=0&&x+w<=20&&!Object.entries(g.wing).some(([i,d])=>+i!==remodel&&overlap({left:x,w},d));
+}
+function wallOutline(){
+  if(!phaseBuild)return wallInk;
+  const {left,back}=plotFrame(),dx=Math.round(left-landX(draft)),dy=Math.round(-1.2-draft.h-back);
+  return perimeter(draft).map(([x,y,u,v])=>[x+dx,y+dy,u+dx,v+dy]);
+}
+function wallRuns(ink,w,h){
+  const shape=scanInk(ink,w,h),runs=[];
+  for(const [x,y,u,v] of ink){
+    const vertical=x===u,axis=vertical?x:y,t=vertical?y:x;
+    const out=(vertical?tile(shape,x-1,y):tile(shape,x,y-1))?1:-1;
+    const last=runs.find(r=>r.axis===axis&&r.vertical===vertical&&r.out===out&&r.end===t);
+    if(last)last.end++;
+    else runs.push({vertical,axis,out,start:t,end:t+1});
+  }
+  return runs;
+}
+function drawHandles(ink,frame){
+  handles=[];
+  const {left,back,w,h}=frame;
+  for(const r of wallRuns(perimeter(scanInk(ink,w,h)),w,h)){
+    const {vertical,axis,start,end}=r;
+    if(phaseBuild&&!vertical&&axis===h)continue;
+    const rect=bounds(ink);
+    const high=vertical?1.56:axis===rect.t&&end-start>=2?2.95:axis===rect.t+rect.h ? .85:1.55;
+    const mid=(start+end)/2,x=left-(vertical?axis:mid),z=back+(vertical?mid:axis);
+    const pos=V.Project(new V(x,high,z),B.Matrix.IdentityReadOnly,
+      cam.getViewMatrix().multiply(cam.getProjectionMatrix()),new B.Viewport(0,0,innerWidth,innerHeight));
+    handles.push({...r,x:pos.x,y:pos.y,mid,high});
+    const color=wallTool===2?"8655be":"007f78";
+    box(x,high,z,vertical ? .40:.68,.105,vertical ? .68:.40,color).gripLayer=1;
+    for(const k of [-1,0,1])box(x+(vertical?0:k*.105),high+.062,z+(vertical?k*.105:0),
+      vertical ? .20:.039,.028,vertical ? .039:.20,white).gripLayer=2;
+  }
+}
+function wallHit(e){
+  const scale=innerWidth/W;
+  let best=null,limit=Math.max(19,scale*.31);
+  for(const r of handles){
+    const dx=e.clientX-r.x,dy=e.clientY-r.y;
+    const along=r.vertical?dx*Math.sin(az)+dy/.648*Math.cos(az):dx*Math.cos(az)-dy/.648*Math.sin(az);
+    const offset=Math.max(r.start-r.mid,Math.min(r.end-r.mid,along/scale));
+    const dist=Math.hypot(dx-scale*offset*(r.vertical?Math.sin(az):Math.cos(az)),
+      dy-.648*scale*offset*(r.vertical?Math.cos(az):-Math.sin(az)));
+    if(dist<limit){
+      best={...r};limit=dist;
+      if(wallTool===2){
+        best.start=Math.max(r.start,Math.min(r.end-1,Math.floor(r.mid+offset)));
+        best.end=best.start+1;
+      }
+    }
+  }
+  return best;
+}
+function pullWall(e){
+  const r=drag.run,[x,y]=coord(e),{w,h}=plotFrame();
+  const delta=Math.round(r.vertical?x-drag.at[0]:y-drag.at[1]);
+  if(delta===drag.delta)return;
+  drag.delta=delta;drag.error="";hoverPlan=null;
+  const target=r.axis+delta;
+  if(target<0||target>(r.vertical?w:h)){drag.error="已到施工范围边缘";return}
+  const shape=scanInk(drag.ink,w,h),add=delta*r.out>0;
+  for(let t=r.start;t<r.end;t++)for(let i=Math.min(target,r.axis);i<Math.max(target,r.axis);i++){
+    const u=r.vertical?i:t,v=r.vertical?t:i;
+    if(tile(shape,u,v)===add){drag.error="不能穿过另一段墙";return}
+    if(add)shape.rows[v]|=1<<u;else shape.rows[v]&=~(1<<u);
+  }
+  const ink=perimeter(shape),size=measure(ink);
+  if(size.error){drag.error=size.error;return}
+  if(!phaseBuild){hoverPlan=ink;return}
+  const rect=bounds(ink);
+  if(rect.t+rect.h!==h){drag.error="入口必须贴着走廊";return}
+  const d=structuredClone(draft),shift=d.left-size.left;
+  d.door+=shift;
+  for(const p of [...d.parts,...d.furniture])if(p){p.x+=shift;p.y+=size.h-d.h}
+  delete d.rows;Object.assign(d,size);
+  if(!doorSlot(d,d.door))drag.error="请保留门两边的墙";
+  else if(!fits(d))drag.error="墙碰到设备，请先移开设备";
+  else if(d.parts[0]&&!accessPath(d))drag.error="这会堵住患者通路";
+  else hoverPlan=d;
+}
+
+
 function brushCell(e){
   const [w,h]=plotSize(),[x,y]=coord(e).map(Math.floor);
   if(x<0||x>=w||y<0||y>=h||(!draft.hall&&!available({left:origin+x,w:1})))return;
@@ -3256,7 +3525,7 @@ function firstPlot(){
 }
 function resetPlot(hall){
   origin=hall?0:Math.max(0,firstPlot());
-  brushMode=false;turn=0;draft=emptyDraft(hall);wallInk=[];phaseBuild=0;planUndo=[];
+  wallTool=0;brushMode=false;turn=0;draft=emptyDraft(hall);wallInk=[];phaseBuild=0;planUndo=[];
   extras=false;pick=0;pointStart=null;planNote="";
 }
 function beginDesign(){
@@ -3275,16 +3544,16 @@ function launchPlan(hall=false){
 function refitPlan(i){
   if(!planned(i)||stalePage())return;
   if(busyPlan(i))return toast("患者正在使用这间科室，请在空闲时调整");
-  remodel=i;phaseBuild=3;pick=0;extras=false;planUndo=[];
+  wallTool=0;brushMode=false;remodel=i;phaseBuild=3;pick=0;extras=false;planUndo=[];
   draft=structuredClone(planned(i));turn=draft.parts[0].angle||0;
   beginDesign();
 }
 function busyPlan(i){
   return queue(i).length||g.p.some(p=>p.z<-1.1&&Math.abs(p.x-centers[i])<planned(i).w/2);
 }
-function planState(){return structuredClone({draft,wallInk,origin,phaseBuild,pick,extras,turn,brushMode,freePlace})}
+function planState(){return structuredClone({draft,wallInk,origin,phaseBuild,pick,extras,turn,brushMode,freePlace,wallTool})}
 function restoreDrawing(s){
-  ({draft,wallInk,origin,phaseBuild,pick,extras,turn,brushMode,freePlace}=structuredClone(s));
+  ({draft,wallInk,origin,phaseBuild,pick,extras,turn,brushMode,freePlace,wallTool}=structuredClone(s));
   pointStart=null;planNote="";
 }
 function checkpoint(){planUndo.push(planState());if(planUndo.length>60)planUndo.shift()}
@@ -3311,7 +3580,7 @@ function nextBuild(){
     if(draft.door<1)return;
     checkpoint();
   }else return;
-  phaseBuild++;pointStart=null;planNote="";redraw();
+  wallTool=0;phaseBuild++;pointStart=null;planNote="";redraw();
 }
 function chooseKit(type){
   if(phaseBuild!==2||!between(type,0,draft.hall?3:11))return;
@@ -3320,7 +3589,7 @@ function chooseKit(type){
 }
 function planBack(){
   if(!phaseBuild||remodel>=0)return;
-  checkpoint();phaseBuild--;planNote="";pointStart=null;
+  checkpoint();wallTool=0;phaseBuild--;planNote="";pointStart=null;
   if(phaseBuild<3){draft.parts=[null,null,null];draft.furniture=[];draft.type=-1;extras=false;pick=0}
   redraw();
 }
@@ -3443,6 +3712,12 @@ planner.onpointerdown=e=>{
   const option=e.target.closest("[data-kit]");
   if(!option&&e.target!==c)return;
   const [x,y]=coord(e),[w,h]=plotSize();
+  if(wallTool&&!option){
+    const run=wallHit(e);
+    if(!run){planNote="按住墙顶把手，向内或向外拖动";redraw();return}
+    drag={id:e.pointerId,run,at:[x,y],ink:wallOutline(),from:[e.clientX,e.clientY]};
+    c.setPointerCapture?.(e.pointerId);e.preventDefault();return;
+  }
   const at=coord(e,!phaseBuild);
   const pieces=phaseBuild===3&&!option?fixtures(draft):[];
   let found=pieces.find(a=>inside(a,x,y));
@@ -3461,6 +3736,7 @@ function checkDrag(e){
   if(!drag||e.pointerId!==drag.id)return false;
   const pt=coord(e,!phaseBuild);
   drag.moved||=Math.hypot(e.clientX-drag.from[0],e.clientY-drag.from[1])>7;
+  if(drag.run){pullWall(e);return true}
   if(phaseBuild===0){
     if(drag.shape){brushCell(e);return true}
     const start=pointStart||drag.at;
@@ -3486,6 +3762,15 @@ planner.onpointerup=e=>{
   if(!checkDrag(e))return;
   const a=drag,proposal=hoverPlan,[x,y]=coord(e);
   drag=null;hoverPlan=null;
+  if(a.run){
+    planNote=a.error||"";
+    if(proposal&&a.delta){
+      checkpoint();
+      if(phaseBuild)draft=proposal;else wallInk=proposal;
+      planNote="已调整 · "+area(phaseBuild?draft:measure())+" ㎡";
+    }
+    redraw();return;
+  }
   if(phaseBuild===0){
     if(a.shape&&!proposal)return redraw();
     if(!a.shape&&!a.moved&&!pointStart){pointStart=a.at;planNote="再点另一端，或对角点围合";return redraw()}
@@ -3501,12 +3786,13 @@ planner.onpointerup=e=>{
 };
 planner.onpointercancel=planner.onlostpointercapture=e=>{if(e.pointerId===drag?.id)dropGesture()};
 globalThis.addEventListener?.("blur",()=>{if(drag)dropGesture()});
-globalThis.addEventListener?.("resize",()=>{if(drag)dropGesture();if(planner.open)fitPlot()});
+globalThis.addEventListener?.("resize",()=>{if(drag)dropGesture();if(planner.open){fitPlot();lastPreview="";paintPlan()}});
 // Draft geometry lives in the same world coordinates as the completed clinic.
 // Only the renderer sees these meshes. The simulation changes on confirmation.
 let priorView=null, draftMeshes=[], obscured=[], lastPreview="";
 function plotFrame(){
   const [w,h]=plotSize();
+  if(wallTool&&phaseBuild)return {w:draft.hall?4:8,h:draft.hall?5:6,left:draft.hall?-4.95:-10-origin,back:draft.hall?-6.2:-7.2};
   return {w,h,left:landX(phaseBuild?draft:{hall:draft.hall,left:origin}),back:-1.2-h};
 }
 function fitPlot(){
@@ -3542,9 +3828,22 @@ function paintPlan(){
   const d=phaseBuild===3&&hoverPlan||draft;
   const painted=scanInk(ink,w,h);
   const rect=bounds(ink), closed=!phaseBuild&&!measure(ink).error;
-  const key=JSON.stringify([left,phaseBuild,ink,d,pointStart,pick,brushMode,turn,freePlace,drag?.item,!!drag?.moved]);
+  const key=JSON.stringify([left,phaseBuild,ink,d,pointStart,pick,brushMode,turn,freePlace,wallTool,drag?.error,drag?.item,!!drag?.moved]);
   if(key===lastPreview)return;
-  clearDraft();lastPreview=key;
+  clearDraft();handles=[];lastPreview=key;
+  if(wallTool&&phaseBuild){
+    const dx=Math.round(left-landX(d)),dy=h-d.h;
+    for(let x=0;x<w;x++)for(let y=0;y<h;y++){
+      if(!d.hall&&!openColumn(origin+x))continue;
+      box(left-x-.5,.363,back+y+.5,.956,.04,.956,tile(d,x-dx,y-dy)?"a4e1d5":"bfced3");
+    }
+    wallSet(d,new Set(builtEdges),colors[d.type]);
+    manualStation(9,d);furnish(9,d);
+    drawHandles(perimeter(d).map(([x,y,u,v])=>[x+dx,y+dy,u+dx,v+dy]),plotFrame());
+    draftMeshes=merge();
+    if(drag?.run)$("architectHint").textContent=drag.error||area(d)+" ㎡ · 松手应用";
+    return;
+  }
   const valid=new Set(), active=drag?.item??pick;
   if(phaseBuild===3&&!drag&&!hoverPlan&&!turn&&!freePlace){
     const f=footprint(pick);
@@ -3598,11 +3897,12 @@ function paintPlan(){
       }
     }
   }
+  if(wallTool&&closed)drawHandles(ink,plotFrame());
   draftMeshes=merge();
   const info=$("architectHint");
-  if(info&&drag?.moved)info.textContent=!phaseBuild?
+  if(info&&drag?.moved)info.textContent=drag.error||(!phaseBuild?
     (rect?rect.w+" × "+rect.h+" 格 · ":"")+(measure(ink).error||"松手完成围墙"):
-    phaseBuild===1?"点走廊旁的绿色加号设置入口":hoverPlan?"松手放置":"此处不能放置";
+    phaseBuild===1?"点走廊旁的绿色加号设置入口":hoverPlan?"松手放置":"此处不能放置");
 }
 function redraw(){
   const d=draft,[w,h]=plotSize(),stage=phaseBuild;
@@ -3619,7 +3919,7 @@ function redraw(){
     action("×","planner.close()","exitPlan")+'</header>';
   if(remodel<0)s+='<div class="steps12">'+label.map((n,k)=>'<b class="'+(k===stage?'current':k<stage?'past':'')+'">'+(k<stage?'✓':k+1)+' '+n+'</b>').join("")+'</div>';
   s+='<section class="draftBody">';
-  if(!stage){
+  if(!stage&&!wallTool){
     s+='<div class="toolrow">'+action("西翼","resetPlot(false);redraw()",!d.hall?"chosen":"")+
       action("大厅旁","resetPlot(true);redraw()",d.hall?"chosen":"",g.rooms[3]>=0)+
       action(brushMode?"✓ 加减格":"加减格","brushMode=!brushMode;pointStart=null;planNote='';redraw()",brushMode?"chosen":"")+
@@ -3628,18 +3928,20 @@ function redraw(){
       '<div title="西翼位置">'+Array.from({length:20},(_,k)=>'<i class="'+(!available({left:k,w:1})?"built ": "")+(k>=origin&&k<origin+8?"area":"")+'"></i>').join("")+'</div>'+
       action("›","movePlot(1)","",origin===12)+'</div>';
   }
-  s+='<div id="architectHint" role="status">'+(planNote||sub)+'</div>';
+  if(wallTool)s+='<div class="toolrow">'+action("整段拖墙","changeWallTool(1)",wallTool===1?"chosen":"")+action("局部推拉","changeWallTool(2)",wallTool===2?"chosen":"")+action("完成","changeWallTool(0)","bare")+'</div>';
+  s+='<div id="architectHint" role="status">'+(planNote||(wallTool?(wallTool===2?"拖动墙顶任意一格，做出凹口或凸角":"拖动绿色把手，整段墙会跟随移动"):sub))+'</div>';
   if(stage!==2){
     s+='<div class="toolrow minor">'+action("撤销","rewind()","",!planUndo.length&&!pointStart);
-    if(!stage)s+=action("清空","checkpoint();wallInk=[];pointStart=null;planNote=\'\';redraw()","",!wallInk.length)+'<small>'+(!measure().error?measure().w+' × '+measure().h:d.hall?'最大 4 × 5':'最大 8 × 6')+' 格</small>';
+    if(!wallTool&&(stage===3||!stage&&!measure().error))s+=action("拖墙","changeWallTool(1)","bare");
+    if(!stage&&!wallTool)s+=action("清空","checkpoint();wallInk=[];pointStart=null;planNote=\'\';redraw()","",!wallInk.length)+'<small>'+(!measure().error?measure().w+' × '+measure().h:d.hall?'最大 4 × 5':'最大 8 × 6')+' 格</small>';
     if(stage)s+='<small>'+area(d)+' ㎡</small>';
-    if(stage===3)s+=action(freePlace?"自由摆放":"网格吸附","freePlace=!freePlace;planNote='';redraw()",freePlace?"chosen":"");
+    if(stage===3&&!wallTool)s+=action(freePlace?"自由摆放":"网格吸附","freePlace=!freePlace;planNote='';redraw()",freePlace?"chosen":"");
     s+='</div>';
   }else{
     s+='<div class="departments">'+(d.hall?[0,1,2,3]:[8,9,10,11,4,5,6,7,0,1,2,3]).map(k=>
       action('<b style="border-color:#'+colors[k]+'">'+names[k]+'</b><small>¥'+quote({...d,type:k})+' · '+kit(k)[0].name+'</small>',"chooseKit("+k+")")).join("")+'</div>';
   }
-  if(stage===3){
+  if(stage===3&&!wallTool){
     s+='<div class="toolrow">'+action("必需 "+done+"/3","selectDevice(Math.max(0,draft.parts.findIndex(p=>!p)))",extras?"":"chosen")+
       action("家具","selectDevice(-1)",extras?"chosen":"")+action("移除","removeDevice()","warn",!fixtures(d).some(p=>p.id===pick))+'</div>';
     s+='<div class="angles">'+action("↶ 90°","setAngle(turn-90)")+'<input aria-label="旋转角度" type="range" min="0" max="359" value="'+turn+'" oninput="previewAngle(this)" onpointercancel="redraw()" onchange="setAngle(+this.value)"><b>'+turn+'°</b>'+action("90° ↷","setAngle(turn+90)")+'</div>';
@@ -3649,10 +3951,11 @@ function redraw(){
         (k>=0&&d.parts[k]?'✓ ':'')+a.name+'<small>'+(extras?'¥'+a.cost+' '+a.effect:a.w+'×'+a.h+' · ¥'+componentCost(d.type,j))+'</small></button>';
     }).join("")+'</div>';
   }
-  s+='</section><div class="draftBottom">'+(stage&&remodel<0?action("上一步","planBack()"):action("关闭","planner.close()"));
+  s+='</section><div class="draftBottom">'+(stage&&remodel<0&&!wallTool?action("上一步","planBack()"):action("关闭","planner.close()"));
   if(stage<2)s+=action(stage?"选择科室":"设置入口","nextBuild()","go",stage?d.door<0:!!measure().error);
   if(stage===2)s+='<small>'+area(d)+' ㎡ · 含墙体及设备</small>'+(planUndo.at(-1)?.phaseBuild===3?action("恢复布局","rewind()"):"");
-  if(stage===3)s+=action((remodel>=0?"保存布局":done<3?"当前造价":"确认开诊")+"　"+(price<0?"返还 ":"")+"¥"+Math.abs(price).toLocaleString(),"construct()","go",!valid||insufficient||conflict);
+  if(stage===3&&wallTool)s+=action("返回设备 · "+area(d)+" ㎡","changeWallTool(0)","go");
+  if(stage===3&&!wallTool)s+=action((remodel>=0?"保存布局":done<3?"当前造价":"确认开诊")+"　"+(price<0?"返还 ":"")+"¥"+Math.abs(price).toLocaleString(),"construct()","go",!valid||insufficient||conflict);
   planner.innerHTML=s+'</div>';
   if(planner.open){
     maskRoom(remodel>=0?remodel:d.hall?3:-1);
@@ -4341,6 +4644,8 @@ function paint() {
     if (h < 0.06 && parent) depth = l - 0.8;
     if (m.overhead) depth = l + 2.1;
     if (m.backPanel) depth=l+.08;
+    if(m.gripLayer)depth=200+m.gripLayer;
+    if(m.labPart)depth=l+1.52+y*.24;
     if (m.ctSupport) depth=l-.52;
     if (m.trayOffset!=null) depth=l+1.13+2*(y-1.4);
     if (k === 3) depth = l + 0.88;
@@ -4350,7 +4655,7 @@ function paint() {
       w: (w * u) / 2,
       h: (h * u) / 2,
       d: (d * u) / 2,
-      col: m.material.name || col,
+      finish:m.finish,mould:m.mould,col: m.material.name || col,
       k,
       depth,
       rot,
@@ -4393,10 +4698,56 @@ function paint() {
     list.sort((a, b) => a.depth - b.depth),
   );
 }
+// Cache the projected silhouette and surface highlights of a mould at each view.
+const mouldSprites=new Map();
+let spritePixels=0;
+function drawMould(ctx,name,kind,px,py,w,h,d,co,si,col){
+  const key=[name,kind,Math.round(w*4),Math.round(h*4),Math.round(d*4),co.toFixed(3),si.toFixed(3),col].join("/");
+  let sprite=mouldSprites.get(key);
+  if(!sprite){
+    const a=Math.ceil(w+d+3),b=Math.ceil(h*.762+(w+d)*.648+4);
+    sprite=document.createElement("canvas");sprite.width=2*a;sprite.height=2*b;
+    const pen=sprite.getContext("2d");
+    const rows=profile(name).rings.map(r=>r.map(([x,y,z])=>[
+      a+2*(-x*w*co+z*d*si),b+2*((x*w*si+z*d*co)*.648-y*h*.762),x*w*si+z*d*co]));
+    const sides=[];
+    for(let j=1;j<rows.length;j++){
+      const lower=rows[j-1],upper=rows[j];
+      for(let i=0;i<lower.length;i++){
+        const n=(i+1)%lower.length;
+        const q=[lower[i],lower[n],upper[n],upper[i]];
+        const dx=q[1][0]-q[0][0],dy=q[1][1]-q[0][1],dz=q[1][2]-q[0][2];
+        if(dx*(q[3][1]-q[0][1])-dy*(q[3][0]-q[0][0])>0)continue;
+        const f=.82+.16*dz/Math.max(.001,Math.hypot(dx*.5,dz))+.20*(j/(rows.length-1)-.5);
+        sides.push({q,f,z:q[0][2]+q[1][2]+j*h*.28});
+      }
+    }
+    function path(q){
+      pen.beginPath();for(const p of q)pen.lineTo(p[0],p[1]);pen.closePath();
+    }
+    for(const {q,f} of sides.sort((a,b)=>a.z-b.z)){
+      path(q);pen.fillStyle=pen.strokeStyle=tint(col,f);pen.fill();pen.lineWidth=.7;pen.stroke();
+    }
+    path(rows.at(-1));
+    const spec=pen.createLinearGradient(a-w,b-h,a+w,b+h);
+    spec.addColorStop(0,tint(col,1.15));spec.addColorStop(.5,tint(col,1.03));spec.addColorStop(1,tint(col,.89));
+    pen.fillStyle=spec;pen.fill();pen.lineWidth=.8;pen.strokeStyle="rgba(255,255,255,.62)";pen.stroke();
+    const tex=surfaceMap(kind).canvas;
+    if(tex){
+      pen.globalCompositeOperation="source-atop";pen.globalAlpha=kind==="oak" ? .53:.18;
+      pen.drawImage(tex,0,0,2*a,2*b);
+    }
+    if(spritePixels>5000000){mouldSprites.clear();spritePixels=0}
+    spritePixels+=4*a*b;mouldSprites.set(key,sprite);
+  }
+  ctx.drawImage(sprite,px-sprite.width/2,py-sprite.height/2);
+}
+
+
 function drawSorted(ctx, list) {
   const X = 0.762,
     Y = 0.648;
-  for (let { px, py, w, h, d, col, k, rot, actor, unit } of list) {
+  for (let { px, py, w, h, d, col, k, rot, actor, unit, mould, finish } of list) {
     if (actor) {
       let image = avatarImage(actor, unit),
         width = 3.2 * unit * actor.scaling.x,
@@ -4406,6 +4757,15 @@ function drawSorted(ctx, list) {
     }
     let co = Math.cos(az - rot),
       si = Math.sin(az - rot);
+    if(finish==="shade"){
+      const img=surfaceMap(finish).canvas;
+      if(img){
+        ctx.save();ctx.translate(px,py);ctx.transform(co,-si*Y,si,co*Y,0,0);
+        ctx.globalAlpha=.88;ctx.drawImage(img,-w,-d,2*w,2*d);ctx.restore();
+      }
+      continue;
+    }
+    if(mould){drawMould(ctx,mould,finish,px,py,w,h,d,co,si,col);continue}
     if (k === 1) {
       ctx.beginPath();
       let rx = Math.hypot(co * w, si * d),
@@ -4452,6 +4812,21 @@ function drawSorted(ctx, list) {
       ctx.closePath();
       ctx.fillStyle = tint(col, f);
       ctx.fill();
+      if(finish){
+        const display=finish==="monitor"||finish==="sonar";
+        const top=pts[0][2]===1;
+        const front=pts[0][1]===pts[1][1]&&pts[1][1]===pts[2][1];
+        const image=surfaceMap(finish).canvas;
+        if(image&&((display&&front&&co>0)||(!display&&(top||front)))){
+          ctx.save();ctx.clip();
+          ctx.translate(px,py);
+          if(top)ctx.transform(co,-si*Y,si,co*Y,0,-h*X);
+          else ctx.transform(co,-si*Y,0,X,j*d*si,j*d*co*Y);
+          if(!display){ctx.globalCompositeOperation="multiply";ctx.globalAlpha=finish==="stone" ? .61:.85}
+          ctx.drawImage(image,-w,top?-d:-h,2*w,2*(top?d:h));
+          ctx.restore();
+        }
+      }
       ctx.strokeStyle = ctx.fillStyle;
       ctx.lineWidth = 0.45;
       ctx.stroke();
